@@ -1,0 +1,90 @@
+# MASS Hukuk · Büro Yönetim Uygulaması
+
+Mac ve Windows'ta çalışan masaüstü uygulaması (Electron + React). Veriler Supabase'de (AB bölgesi) ortak tutulur; dosya bazlı yetki veritabanı seviyesinde (RLS) uygulanır.
+
+## Hızlı bakış (demo)
+
+```bash
+npm install
+npm run dev
+```
+
+`.env` yoksa uygulama **demo modunda** kurgusal verilerle açılır. Kullanıcılar: `ahmet` (ortak, yönetici), `selin`, `elif`, `mert`, `ayse` (kâtip) — şifre `demo1234`.
+Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
+
+## Ekranlar ve özellikler
+
+| Bölüm | İçerik |
+|---|---|
+| Giriş | Kullanıcı adı + şifre, "Beni hatırla", 5 hatalı denemede 15 dk kilit, 15 dk hareketsizlikte ekran kilidi |
+| Ana sayfa | Bugünkü duruşmalar, 7 günde dolan süreler, açık dosya, tahsil bekleyen; uyarılar (vekaletname, UYAP evrakı, düşük/eksi avans, geciken süre ve alacak); Ctrl/⌘+K hızlı arama |
+| Müvekkiller | Kişi/şirket kartı, TCKN doğrulama, vekaletname (noter, yevmiye, kapsam, bitiş, taranmış PDF), yenileme hatırlatması, ücret sözleşmeleri, dosyalar |
+| Dosyalar | Esas no, mahkeme, taraflar, tür, değer, sorumlu; aşama (ilk derece → istinaf → Yargıtay → icra); zaman sıralı geçmiş; belgeler (sürümlü); süreler; masraf; karşı taraf vekalet ücreti; notlar; **dosya bazlı erişim** (düzenler / görür / göremez) |
+| Takvim ve süreler | Aylık takvim (süre/duruşma/hatırlatma renkleri, tatil ve adli tatil işaretleri), "sadece benim dosyalarım"; **süre hesaplayıcı** (HMK 92-93, adli tatil HMK 104 / İYUK 61 / CMK 331, hafta sonu, resmi ve dini bayram, yarım gün arife uyarısı, acele iş) → tek tıkla dosyaya ekle, 3–5 gün önce masaüstü bildirimi |
+| Masraf ve tahsilat | Avans/harç/gider avansı/bilirkişi/yol hareketleri, otomatik bakiye, masraf dökümü PDF; aylık / yüzdelik / taksitli / sabit ücret sözleşmeleri, taksit takibi; serbest meslek makbuzu kaydı (KDV ve stopaj dökümü); tahsilat |
+| Belgeler | UYAP PDF/UDF sürükle-bırak → mahkeme ve esas no okunur, dosya önerilir → onayla; dilekçe şablonları (.docx, `{muvekkil}` gibi alanlar dosyadan dolar, Word'de açılır, dosyaya sürüm olarak kaydedilir) |
+| İcra takibi | İlamlı/ilamsız/kambiyo takipler; kapak hesabı (dönemsel yasal / ticari avans / sözleşmesel faiz, masraflar dosya kayıtlarından, tahsilatlar önce masraf ve faize mahsup), PDF; haciz işlemleri ve satış talebi süresi (İİK 106, 1 yıl) hatırlatması |
+| Raporlar | Yaklaşan süreler, avukat başına iş yükü, açık dosyalar, tahsil edilmemiş alacaklar, müvekkil bazında gelir; CSV/PDF |
+| İşlem kaydı | Kim hangi dosyayı açtı / neyi ekledi-değiştirdi-sildi / ne dışa aktardı (yalnızca ortaklar görür, değiştirilemez) |
+| Ayarlar | Hesabım (şifre), kullanıcılar ve roller, dosya yetkileri (yönetici), tatil tablosu, süre türleri, faiz oranları, yedek alma |
+
+### Spesifikasyona ek olarak eklenenler
+- Ekran kilidi (hareketsizlikte), hızlı arama (Ctrl/⌘+K), canlı güncelleme (başka kullanıcının değişikliği anında yansır)
+- Ceza (CMK) ve idari yargı (İYUK) süreleri, düzenlenebilir süre türü ve tatil tabloları
+- Geciken (yapıldı işaretlenmemiş) süre uyarısı, eksi avans uyarısı, vadesi 30 günü geçen alacak uyarısı
+- Karşı taraf vekalet ücreti takibi, e-SMM için KDV/stopaj dökümü
+- Belge sürümleri, şablondan üretilen dilekçenin dosyaya otomatik kaydı
+- Takip açılınca ödeme emri tebliğ kontrolü hatırlatması
+- Tam veri yedeği (JSON) ve rapor CSV dışa aktarımı — işlem kaydına yazılır
+- Otomatik güncelleme (GitHub Releases üzerinden)
+
+## Kurulum (gerçek kullanım)
+
+### 1. Supabase
+1. https://supabase.com → yeni proje, bölge **Frankfurt (eu-central-1)**. Günlük otomatik yedek için **Pro** plan önerilir (ücretsiz planda yedek yok).
+2. SQL Editor'de `supabase/migrations/0001_init.sql` dosyasını çalıştırın.
+3. Authentication → Providers → Email: "Confirm email" kapalı olabilir (kullanıcıları yönetici oluşturur). Authentication → Rate limits'i varsayılan bırakın.
+4. Kullanıcı yönetimi fonksiyonunu yükleyin:
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <proje-ref>
+   npx supabase secrets set LOGIN_DOMAIN=mass-hukuk.local
+   npx supabase functions deploy admin-users
+   ```
+5. İlk yönetici: `supabase/bootstrap_admin.sql` içindeki adımları izleyin. Diğer kullanıcıları uygulamadan (Ayarlar → Kullanıcılar) ekleyin.
+6. Ayarlar → Faiz oranları'na TCMB **ticari avans faizi** dönemlerini girin; Ayarlar → Tatiller'de gelecek yılın bayram tarihlerini kontrol edin.
+
+### 2. Yerel çalıştırma
+`.env.example` → `.env` kopyalayın, `VITE_SUPABASE_URL` ve `VITE_SUPABASE_ANON_KEY` değerlerini girin, `npm run dev`.
+
+### 3. Kurulum dosyaları (GitHub Actions — Mac gerekmez)
+1. Bu klasörü bir GitHub deposuna gönderin.
+2. Depo → Settings → Secrets and variables → Actions: `SUPABASE_URL`, `SUPABASE_ANON_KEY` ekleyin.
+3. `main`'e her gönderimde test + derleme çalışır; `.dmg` ve `.exe` dosyaları ilgili çalıştırmanın **Artifacts** bölümünden indirilir.
+4. Sürüm yayınlamak: `package.json`'da sürümü artırın, `git tag v0.2.0 && git push --tags`. Dosyalar GitHub Releases'e yüklenir; kurulu uygulamalar güncellemeyi kendisi indirir ("Güncellemeyi kur" düğmesi). Otomatik güncellemenin özel depoda çalışması için depo herkese açık olmalı veya bir okuma token'ı gerekir.
+
+**macOS imzalama:** İmzasız `.dmg` ilk açılışta Gatekeeper uyarısı verir (Sağ tık → Aç, ya da Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de aç"). Sorunsuz dağıtım ve Mac'te otomatik güncelleme için Apple Developer hesabı (yıllık 99 $) ve `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` secret'ları gerekir. Windows'ta imzasız kurulum SmartScreen uyarısı verir ("Ek bilgi → Yine de çalıştır").
+
+## Güvenlik ve KVKK
+- Her tabloda RLS açık. Dosya ve bağlı tüm kayıtlar (geçmiş, belgeler, süreler, masraflar, icra) yalnızca `case_access` tablosunda yetkisi olan kullanıcıya döner; yazma için "düzenler" yetkisi gerekir. Belge dosyaları da (Storage) aynı kuralla korunur. Uygulama kurcalansa bile anon anahtarla başka dosyanın verisi okunamaz.
+- Ücret sözleşmeleri ve faturalar yalnızca ortak ve avukat rolüne açıktır.
+- Yönetici tüm dosyaların yalnızca künyesini (mahkeme, esas no, müvekkil) görür; içeriğe erişim için kendisine yetki vermesi gerekir ve bu da kayda geçer.
+- Servis anahtarı (service_role) yalnızca Edge Function'da durur; uygulamaya gömülmez.
+- İşlem kaydı veritabanı tetikleyicileriyle tutulur; istemci yazamaz veya silemez.
+- Giriş kilidi: 5 hatalı denemede kullanıcı 15 dk kilitlenir ve kilit süresince RLS tüm veriye erişimi keser. Not: Kilit sayacı uygulama üzerinden yapılan girişlerde işler; Supabase Auth API'sine doğrudan yapılan denemeleri Supabase'in kendi hız sınırı korur.
+- Bağlantı TLS ile şifreli; Supabase veriyi diskte şifreli saklar.
+
+## Bilinen sınırlar
+- UYAP resmi bir arayüz sunmadığı için evrak elle indirilip bırakılır. Taranmış (metin içermeyen) PDF'lerde esas no okunamaz → "Elle seçin".
+- Süre hesabı öneridir; bayram tarihleri her yıl Diyanet takviminden doğrulanmalıdır (2025–2027 hazır).
+- Vekalet ücreti (AAÜT) kapak hesabına elle girilir.
+- e-SMM makbuzu GİB portalında düzenlenir; uygulama numarasını ve tahsilatı kaydeder.
+
+## Geliştirme
+```bash
+npm run typecheck   # TypeScript
+npm test            # süre hesabı, faiz/kapak hesabı, UYAP okuma testleri
+npm run dist        # bu işletim sistemi için kurulum dosyası
+```
+
+Klasörler: `src/main` (Electron ana süreç), `src/renderer` (arayüz), `src/renderer/lib` (iş mantığı: `deadlines.ts`, `interest.ts`, `uyap.ts`, `templates.ts`, `supabaseBackend.ts`, `demoBackend.ts`), `supabase/` (şema, RLS, Edge Function).

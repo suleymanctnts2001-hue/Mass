@@ -20,6 +20,6 @@ contextBridge.exposeInMainWorld('api', {
   backupMissingFiles: (paths: string[]) => ipcRenderer.invoke('backup-missing-files', paths),
   backupPutFile: (path: string, data: Uint8Array) => ipcRenderer.invoke('backup-put-file', path, data),
   backupGetFile: (path: string) => ipcRenderer.invoke('backup-get-file', path),
-  backupWrite: (json: string, counts: Record<string, number>, takenAt: string) => ipcRenderer.invoke('backup-write', json, counts, takenAt),
+  backupWrite: (json: string, counts: Record<string, number>, takenAt: string, files: string[]) => ipcRenderer.invoke('backup-write', json, counts, takenAt, files),
   backupPick: () => ipcRenderer.invoke('backup-pick'),
 });

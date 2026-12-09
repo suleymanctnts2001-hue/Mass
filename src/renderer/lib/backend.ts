@@ -42,6 +42,10 @@ export interface Backend {
   trashList(): Promise<TrashEntry[]>;
   /** Bir silme işlemini geri alır; geri eklenen satır sayısı */
   restoreDeleted(tx: number): Promise<number>;
+  /** Ortak: çöp kutusundaki işlemi kalıcı siler (veri işlem kaydından da temizlenir, belge dosyaları silinir) */
+  purgeDeleted(tx: number): Promise<void>;
+  /** Yarıda kalmış dosya silmelerini tamamlar */
+  flushPurges(): Promise<void>;
   /** Yönetici: tam yedek */
   backupSnapshot(): Promise<Snapshot>;
   /** Yönetici: yedekteki EKSİK kayıtları ekler; mevcutlara dokunmaz */

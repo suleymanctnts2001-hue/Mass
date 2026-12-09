@@ -306,6 +306,16 @@ export class DemoBackend implements Backend {
     return n;
   }
 
+  async purgeDeleted(tx: number) {
+    if (this.me?.role !== 'ortak') throw new Error('Kalıcı silmeyi yalnızca ortaklar yapabilir');
+    const e = this.trash.find((x) => x.tx === tx);
+    if (e?.restored_at) throw new Error('Bu kayıt geri yüklenmiş durumda; kalıcı silmek için önce kaydı uygulamadan silin.');
+    this.trash = this.trash.filter((x) => x.tx !== tx);
+    localStorage.setItem(TRASH, JSON.stringify(this.trash));
+  }
+
+  async flushPurges() {}
+
   async backupSnapshot() {
     this.requireAdmin();
     return { format: 'mass-hukuk-yedek' as const, version: 1, taken_at: new Date().toISOString(), tables: JSON.parse(JSON.stringify(this.db)) };

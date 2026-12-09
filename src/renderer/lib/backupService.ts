@@ -24,7 +24,8 @@ export function runBackup(backend: Backend, onProgress?: (msg: string) => void):
     onProgress?.('Veriler alınıyor…');
     const snap = await backend.backupSnapshot();
     const counts = Object.fromEntries(Object.entries(snap.tables).map(([t, rows]) => [t, (rows as any[]).length]));
-    const missing = await native.backupMissingFiles(storagePaths(snap));
+    const all = storagePaths(snap);
+    const missing = await native.backupMissingFiles(all);
     const failed: string[] = [];
     let done = 0;
     for (const p of missing) {
@@ -33,7 +34,7 @@ export function runBackup(backend: Backend, onProgress?: (msg: string) => void):
       catch { failed.push(p); }
     }
     onProgress?.('Yedek yazılıyor ve doğrulanıyor…');
-    const r = await native.backupWrite(JSON.stringify(snap), counts, snap.taken_at);
+    const r = await native.backupWrite(JSON.stringify(snap), counts, snap.taken_at, all.filter((p) => !failed.includes(p)));
     backend.logExport(`Otomatik yedek alındı (${missing.length - failed.length} yeni belge)`).catch(() => {});
     return { bytes: r.bytes, path: r.path, newFiles: missing.length - failed.length, failedFiles: failed };
   })().finally(() => { running = null; });

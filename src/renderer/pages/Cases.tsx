@@ -1,3 +1,4 @@
+import { askText } from '../components/AskText';
 import { useEffect, useMemo, useState } from 'react';
 import { addMonths as addMonthsISO, fmt } from '../lib/dates';
 
@@ -114,7 +115,7 @@ export function Cases() {
 export async function deleteCase(app: ReturnType<typeof useApp>, caseId: string, after: Route = { page: 'cases' }): Promise<boolean> {
   const c = app.cases.get(caseId);
   if (!c) return false;
-  const answer = prompt(`"${caseLabel(c)}" dosyası; geçmişi, süreleri, belgeleri ve icra kayıtlarıyla birlikte kalıcı olarak silinecek.\nOnaylamak için esas numarasını yazın: ${c.esas_no}`);
+  const answer = await askText(`"${caseLabel(c)}" dosyası; geçmişi, süreleri, belgeleri ve icra kayıtlarıyla birlikte silinecek (çöp kutusundan geri yüklenebilir).\nOnaylamak için esas numarasını yazın: ${c.esas_no}`);
   if (answer?.trim() !== c.esas_no) { if (answer !== null) app.toast('Esas no eşleşmedi, silinmedi.', true); return false; }
   const paths = app.db.document_versions.filter((v) => v.case_id === caseId).map((v) => v.storage_path);
   const ok = await app.run(async () => {

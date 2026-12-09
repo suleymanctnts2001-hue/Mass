@@ -216,10 +216,10 @@ function Backup() {
       <h3>Veriler nasıl korunuyor?</h3>
       <ul className="mb" style={{ lineHeight: 1.7, paddingLeft: 18 }}>
         <li>Bütün veriler sunucuda (Supabase, AB) tutulur; bilgisayarlarda veri saklanmaz, bilgisayar bozulsa da veri kaybolmaz.</li>
-        <li>Silinen her kayıt <b>Çöp kutusu</b>na düşer ve ortaklar tarafından geri yüklenebilir. Belge dosyaları sunucudan hiç silinmez.</li>
-        <li>Her değişikliğin eski ve yeni hâli işlem kaydında saklanır; işlem kaydı kimse tarafından silinemez.</li>
+        <li>Silinen her kayıt önce <b>Çöp kutusu</b>na düşer ve ortaklar tarafından geri yüklenebilir. Çöp kutusundan <b>kalıcı silinen</b> kayıtlar ve belge dosyaları sunucudan tamamen silinir.</li>
+        <li>Her değişikliğin eski ve yeni hâli işlem kaydında saklanır; işlem kaydı elle değiştirilemez (yalnızca kalıcı silinen kayıtların verisi temizlenir).</li>
         <li>Toplu silme / sıfırlama veritabanı seviyesinde kapalıdır.</li>
-        <li>Bu bilgisayar (yönetici) her gün otomatik tam yedek alır: tüm veriler + tüm belge dosyaları. Yedek diske yazıldıktan sonra geri okunup doğrulanır; doğrulanmayan yedek kullanılmaz, eski yedekler silinmez.</li>
+        <li>Bu bilgisayar (yönetici) her gün otomatik tam yedek alır: tüm veriler + tüm belge dosyaları. Son 2 günün yedeği saklanır; daha eski yedek ancak yeni yedek diske yazılıp geri okunarak doğrulandıktan sonra silinir. Böylece elde her zaman 2 sağlam yedek bulunur.</li>
       </ul>
 
       {st === null ? (
@@ -228,7 +228,7 @@ function Backup() {
         <div className="card pad mb">
           <div className="kv">
             <div><div className="k">Son yedek</div><div className={`v strong ${age === null || age > 48 ? 'txt-red' : ''}`}>{st.lastAt ? new Date(st.lastAt).toLocaleString('tr-TR') : 'Henüz yok'}</div></div>
-            <div><div className="k">Saklanan yedek</div><div className="v">{st.count} adet (son 30 gün + her ayın ilk yedeği)</div></div>
+            <div><div className="k">Saklanan yedek</div><div className="v">{st.count} adet (son 2 gün)</div></div>
             <div style={{ gridColumn: '1 / -1' }}><div className="k">Yedek klasörü</div><div className="v" style={{ wordBreak: 'break-all' }}>{st.dir}</div></div>
           </div>
           <div className="flex mt" style={{ flexWrap: 'wrap' }}>

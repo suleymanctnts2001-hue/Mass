@@ -104,6 +104,16 @@ export class SupabaseBackend implements Backend {
   }
 
   async insert<K extends TableName>(table: K, row: Partial<Tables[K]>): Promise<Tables[K]> {
+    if (table === 'cases') {
+      // Dosya yetkisi (case_access) ekleme bittikten sonra tetikleyiciyle oluşur; bu yüzden eklenen dosya aynı
+      // komut içinde geri okunamaz. Kimliği burada verip önce ekler, sonra okuruz.
+      const id = (row as any).id ?? crypto.randomUUID();
+      const ins = await this.sb.from(table).insert({ ...(row as any), id });
+      if (ins.error) throw new Error(friendly(ins.error.message));
+      const { data, error } = await this.sb.from(table).select('*').eq('id', id).single();
+      if (error) throw new Error(friendly(error.message));
+      return normalize(data) as Tables[K];
+    }
     const { data, error } = await this.sb.from(table).insert(row as any).select().single();
     if (error) throw new Error(friendly(error.message));
     return normalize(data) as Tables[K];
@@ -190,6 +200,24 @@ export class SupabaseBackend implements Backend {
     const { data, error } = await this.sb.rpc('restore_deleted', { p_tx: tx });
     if (error) throw new Error(friendly(error.message));
     return data as number;
+  }
+
+  async purgeDeleted(tx: number) {
+    const { error } = await this.sb.rpc('purge_deleted', { p_tx: tx });
+    if (error) throw new Error(friendly(error.message));
+    await this.flushPurges();
+  }
+
+  async flushPurges() {
+    const { data, error } = await this.sb.rpc('pending_purge_files');
+    if (error) throw new Error(friendly(error.message));
+    const paths = (data ?? []) as string[];
+    for (let i = 0; i < paths.length; i += 100) {
+      const chunk = paths.slice(i, i + 100);
+      const r = await this.sb.storage.from(BUCKET).remove(chunk);
+      if (r.error) throw new Error(friendly(r.error.message));
+      await this.sb.rpc('purge_files_done', { p_paths: chunk });
+    }
   }
 
   async backupSnapshot() {

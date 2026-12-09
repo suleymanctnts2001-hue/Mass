@@ -18,6 +18,7 @@ import { Settings } from './pages/Settings';
 import { AuditLog } from './pages/AuditLog';
 import { Users } from './pages/Users';
 import { Trash } from './pages/Trash';
+import { AskTextHost } from './components/AskText';
 import { runBackup } from './lib/backupService';
 import { CommandPalette } from './components/CommandPalette';
 import { native, type UpdateStatus } from './lib/native';
@@ -237,6 +238,7 @@ function Shell() {
       </aside>
       <main className="main">{page}</main>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
+      <AskTextHost />
       {locked && <LockScreen onUnlock={() => { last.current = Date.now(); setLocked(false); }} />}
     </div>
   );

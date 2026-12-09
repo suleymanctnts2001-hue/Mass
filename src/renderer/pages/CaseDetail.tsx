@@ -1,3 +1,4 @@
+import { askText } from '../components/AskText';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store';
 import { caseLabel, clientBalance, shortCourt } from '../lib/derive';
@@ -291,8 +292,8 @@ function CaseExpenses({ caseId }: { caseId: string }) {
         {cf.length ? cf.map((f) => (
           <div key={f.id} className="list-row">
             <span>{fmt(f.awarded_on)} · {f.note || 'Hükmedilen vekalet ücreti'}</span>
-            <span className="flex">{app.canEdit(caseId) && <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Silinsin mi?') && app.remove('counsel_fees', f.id, 'Silindi')}>×</button>}{tl(f.collected)} / {tl(f.amount)} {f.collected >= f.amount ? <span className="pill green">Tahsil edildi</span> : <button className="btn sm" onClick={() => {
-              const s = prompt('Tahsil edilen toplam tutar (₺)', String(f.amount));
+            <span className="flex">{app.canEdit(caseId) && <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Silinsin mi?') && app.remove('counsel_fees', f.id, 'Silindi')}>×</button>}{tl(f.collected)} / {tl(f.amount)} {f.collected >= f.amount ? <span className="pill green">Tahsil edildi</span> : <button className="btn sm" onClick={async () => {
+              const s = await askText('Tahsil edilen toplam tutar (₺)', String(f.amount));
               if (s) app.update('counsel_fees', f.id, { collected: num(s) }, 'Güncellendi');
             }}>Tahsilat gir</button>}</span>
           </div>

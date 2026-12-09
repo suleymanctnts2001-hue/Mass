@@ -2,8 +2,8 @@
 // Güvenceler:
 //  - Yedek önce geçici klasöre yazılır, diskten geri okunup doğrulanır (özet + satır sayıları), ancak ondan sonra
 //    kalıcı adıyla yerine konur. Yarım kalan / bozuk yedek hiçbir zaman "son yedek" sayılmaz.
-//  - Eski yedekler yalnızca yeni yedek doğrulandıktan sonra ve yalnızca 30'dan fazla günlük yedek varsa temizlenir;
-//    her ayın ilk yedeği kalıcı olarak saklanır. Belge dosyaları (belgeler/) hiç silinmez.
+//  - Son 2 doğrulanmış yedek saklanır. Daha eskisi yalnızca yeni yedek doğrulandıktan SONRA silinir; böylece
+//    elde her zaman en az 2 sağlam yedek olur. Saklanan yedeklerin hiçbirinde geçmeyen belge dosyaları da silinir.
 //  - Yedek klasörü kullanıcı seçebilir (ör. OneDrive / iCloud Drive klasörü: böylece bilgisayar dışında da kopya olur).
 import { app, dialog, ipcMain, shell, BrowserWindow } from 'electron';
 import { createHash } from 'node:crypto';
@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
-const KEEP_DAILY = 30;
+const KEEP = 2;
 const SETTINGS = () => join(app.getPath('userData'), 'yedek-ayarlari.json');
 
 async function settings(): Promise<{ dir: string }> {
@@ -43,6 +43,27 @@ async function snapshots(dir: string) {
   if (!existsSync(root)) return [];
   const names = (await readdir(root)).filter((n) => /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(n)).sort();
   return names.map((n) => ({ name: n, path: join(root, n) }));
+}
+
+/** Saklanan yedeklerin hiçbirinde geçmeyen belge dosyalarını siler. Bir yedeğin listesi okunamazsa hiçbir şey silinmez. */
+async function pruneFiles(dir: string) {
+  const keep = new Set<string>();
+  for (const s of await snapshots(dir)) {
+    try { for (const p of JSON.parse(await readFile(join(s.path, 'dosyalar.json'), 'utf8')) as string[]) keep.add(filePath(dir, p)); }
+    catch { return; }
+  }
+  const base = join(dir, 'belgeler');
+  if (!existsSync(base)) return;
+  const walk = async (d: string) => {
+    for (const e of await readdir(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) {
+        await walk(p);
+        if ((await readdir(p)).length === 0) await rm(p, { recursive: true, force: true });
+      } else if (!keep.has(p)) await rm(p, { force: true });
+    }
+  };
+  await walk(base);
 }
 
 export function registerBackupIpc(getWin: () => BrowserWindow | null) {
@@ -99,7 +120,7 @@ export function registerBackupIpc(getWin: () => BrowserWindow | null) {
   });
 
   /** Veri yedeğini yazar ve doğrular. counts: tablo başına beklenen satır sayısı */
-  ipcMain.handle('backup-write', async (_e, json: string, counts: Record<string, number>, takenAt: string) => {
+  ipcMain.handle('backup-write', async (_e, json: string, counts: Record<string, number>, takenAt: string, files: string[]) => {
     const { dir } = await settings();
     const root = join(dir, 'veri');
     await mkdir(root, { recursive: true });
@@ -117,19 +138,20 @@ export function registerBackupIpc(getWin: () => BrowserWindow | null) {
     for (const [t, n] of Object.entries(counts)) {
       if ((parsed.tables?.[t]?.length ?? -1) !== n) { await rm(tmp, { recursive: true, force: true }); throw new Error(`Yedek doğrulanamadı (${t}). Önceki yedekler korunuyor.`); }
     }
+    await atomicWrite(join(tmp, 'dosyalar.json'), JSON.stringify(files ?? []));
     await atomicWrite(join(tmp, 'dogrulama.json'), JSON.stringify({ taken_at: takenAt, sha256: expected, bytes: back.length, counts }, null, 1));
     const final = join(root, name);
     if (existsSync(final)) await rm(final, { recursive: true, force: true });
     await rename(tmp, final);
 
-    // Temizlik: yalnızca doğrulanmış yeni yedekten sonra; son 30 + her ayın ilk yedeği kalır
+    // Temizlik: yalnızca doğrulanmış yeni yedekten sonra; son 2 yedek kalır
     const list = await snapshots(dir);
-    if (list.length > KEEP_DAILY) {
-      const firstOfMonth = new Set<string>();
-      const seen = new Set<string>();
-      for (const s of list) { const m = s.name.slice(0, 7); if (!seen.has(m)) { seen.add(m); firstOfMonth.add(s.name); } }
-      for (const s of list.slice(0, list.length - KEEP_DAILY)) if (!firstOfMonth.has(s.name)) await rm(s.path, { recursive: true, force: true });
-    }
+    // Her günün yalnızca en yeni yedeği, son 2 gün için (aynı gün elle alınan ek yedekler dünkü yedeği silmez)
+    const byDay = new Map<string, string>();
+    for (const s of list) byDay.set(s.name.slice(0, 10), s.name); // sıralı: her gün için en yenisi kalır
+    const keepNames = new Set([...byDay.keys()].sort().slice(-KEEP).map((d) => byDay.get(d)!));
+    for (const s of list) if (!keepNames.has(s.name)) await rm(s.path, { recursive: true, force: true });
+    await pruneFiles(dir);
     // Yarım kalmış eski geçici klasörler
     for (const n of await readdir(root)) if (n.startsWith('.yaziliyor-') && join(root, n) !== tmp) await rm(join(root, n), { recursive: true, force: true });
     return { path: final, bytes: back.length };

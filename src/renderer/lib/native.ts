@@ -16,7 +16,7 @@ export interface NativeApi {
   backupMissingFiles(paths: string[]): Promise<string[]>;
   backupPutFile(path: string, data: Uint8Array): Promise<void>;
   backupGetFile(path: string): Promise<Uint8Array | null>;
-  backupWrite(json: string, counts: Record<string, number>, takenAt: string): Promise<{ path: string; bytes: number }>;
+  backupWrite(json: string, counts: Record<string, number>, takenAt: string, files: string[]): Promise<{ path: string; bytes: number }>;
   backupPick(): Promise<string | null>;
 }
 

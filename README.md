@@ -17,11 +17,11 @@ Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
 Kurulu uygulama her zaman canlı sunucuya (Supabase, AB · proje `Mass`) bağlanır; demo modu yalnızca geliştirmede (`npm run dev:web`) açılır. Önceki test sürümlerinden kalan yerel demo verileri ilk açılışta temizlenir. Bilgisayarlarda veri tutulmaz.
 
 Girilen bilgiler şöyle korunur:
-- **Çöp kutusu:** Silinen her kayıt (bir dosya silindiğinde belgeleri, süreleri, geçmişi dahil) ortakların görebildiği *Çöp kutusu*na düşer ve tek tıkla geri yüklenir.
-- **Belge dosyaları sunucudan hiç silinmez.**
-- **İşlem kaydı:** Her değişikliğin eski ve yeni hâli saklanır; işlem kaydı değiştirilemez ve silinemez.
+- **Çöp kutusu:** Silinen her kayıt (bir dosya silindiğinde belgeleri, süreleri, geçmişi dahil) ortakların görebildiği *Çöp kutusu*na düşer ve tek tıkla geri yüklenir. Ortaklar buradan **kalıcı silebilir** (tek tek ya da "Çöp kutusunu boşalt"): kalıcı silinen kayıtların verisi işlem kaydından da temizlenir, belge dosyaları sunucudan silinir; geri dönüşü yoktur.
+- **Belge dosyaları** yalnızca çöp kutusundan kalıcı silindiğinde sunucudan silinir.
+- **İşlem kaydı:** Her değişikliğin eski ve yeni hâli saklanır; işlem kaydı elle değiştirilemez ve silinemez (yalnızca kalıcı silmede ilgili verisi temizlenir).
 - **Toplu silme yok:** Veritabanında TRUNCATE tüm tablolarda kapalıdır; dışarıdan kayıt olma kapalıdır.
-- **Otomatik yerel yedek:** Yönetici bilgisayarındaki uygulama her gün tüm verilerin ve tüm belge dosyalarının yedeğini alır (Ayarlar → Yedek ve veri güvenliği). Yedek önce geçici klasöre yazılır, diskten geri okunup doğrulanır; doğrulanmazsa önceki yedekler aynen korunur. Son 30 günün ve her ayın ilk yedeği saklanır. Klasörü OneDrive / iCloud içinde seçmeniz önerilir.
+- **Otomatik yerel yedek:** Yönetici bilgisayarındaki uygulama her gün tüm verilerin ve tüm belge dosyalarının yedeğini alır (Ayarlar → Yedek ve veri güvenliği). Yedek önce geçici klasöre yazılır, diskten geri okunup doğrulanır; doğrulanmazsa önceki yedekler aynen korunur. **Son 2 günün yedeği** saklanır (her günün en yenisi); 3. günün yedeği ve artık hiçbir yedekte geçmeyen belge dosyaları, yeni yedek doğrulandıktan sonra otomatik silinir. Klasörü OneDrive / iCloud içinde seçmeniz önerilir.
 - **Güvenli geri yükleme:** Yedekten geri yükleme yalnızca sunucuda olmayan kayıtları ekler; hiçbir kaydı ezmez, silmez.
 - Supabase Pro planında ayrıca sunucu tarafında günlük yedek (7 gün) ve isteğe bağlı dakika bazında geri dönüş (PITR) vardır.
 

@@ -296,6 +296,14 @@ export function DocumentList({ caseId }: { caseId: string }) {
                 <span className="flex">
                   {versions.length > 1 && <button className="btn sm ghost" onClick={() => setOpen(open === d.id ? null : d.id)}>Sürümler ({versions.length})</button>}
                   {cur && <button className="btn sm" onClick={() => openVersion(cur.storage_path, d.name)}>Aç</button>}
+                  {edit && <button className="btn sm ghost danger" title="Belgeyi sil" onClick={() => {
+                    if (!confirm(`"${d.name}" ve tüm sürümleri (${versions.length}) silinsin mi?`)) return;
+                    app.run(async () => {
+                      await app.backend.remove('documents', d.id);
+                      for (const v of versions) await app.backend.removeFile(v.storage_path).catch(() => {});
+                      await app.backend.insert('case_events', { case_id: caseId, date: app.today, kind: 'belge', title: `Belge silindi · ${d.name}` });
+                    }, 'Belge silindi');
+                  }}>Sil</button>}
                 </span>
               </div>
               {open === d.id && (

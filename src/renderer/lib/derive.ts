@@ -35,7 +35,7 @@ export function unpaidInvoices(db: DB, clientId?: string): (Invoice & { client_i
   const ag = new Map(db.fee_agreements.map((a) => [a.id, a]));
   return db.invoices
     .filter((i) => !i.paid_on)
-    .map((i) => ({ ...i, client_id: ag.get(i.agreement_id)?.client_id ?? '', contingent: ag.get(i.agreement_id)?.type === 'yuzde' }))
+    .map((i) => ({ ...i, contingent: !!i.agreement_id && ag.get(i.agreement_id)?.type === 'yuzde' }))
     .filter((i) => !clientId || i.client_id === clientId);
 }
 
@@ -43,10 +43,10 @@ export function receivableTotal(db: DB, clientId?: string): number {
   return unpaidInvoices(db, clientId).filter((i) => !i.contingent).reduce((s, i) => s + i.amount, 0);
 }
 
-export function upcoming(db: DB, days: number, today = todayISO(), kinds: CalEvent['kind'][] = ['sure']): CalEvent[] {
+export function upcoming(db: DB, days: number, today = todayISO(), kinds: CalEvent['kind'][] | null = ['sure']): CalEvent[] {
   const end = addDays(today, days);
   return db.calendar_events
-    .filter((e) => kinds.includes(e.kind) && !e.done && e.date >= today && e.date <= end)
+    .filter((e) => (!kinds || kinds.includes(e.kind)) && !e.done && e.date >= today && e.date <= end)
     .sort((a, b) => (a.date + (a.time ?? '')).localeCompare(b.date + (b.time ?? '')));
 }
 

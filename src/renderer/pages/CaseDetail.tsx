@@ -3,14 +3,15 @@ import { useApp } from '../store';
 import { caseLabel, clientBalance, shortCourt } from '../lib/derive';
 import { fmt } from '../lib/dates';
 import { initials, tl } from '../lib/format';
-import { LEDGER_LABEL, ROLE_LABEL, STAGES, type CaseEvent, type EventKind, type LedgerKind } from '../lib/types';
+import { ROLE_LABEL, STAGES, calKindLabel, ledgerKindFromLabel, ledgerLabel, type CaseEvent, type EventKind } from '../lib/types';
+import { ExpenseKindInput } from './Finance';
 import { DaysPill, Empty, Field, Modal, num, useForm } from '../components/ui';
 import { DeadlineCalculator } from '../components/DeadlineCalculator';
-import { NewCaseModal } from './Cases';
+import { NewCaseModal, deleteCase } from './Cases';
 import { DocumentList, uploadToCase } from './Documents';
 import { PetitionModal } from './Documents';
 
-const KIND_LABEL: Record<EventKind, string> = { tebligat: 'Tebligat', dilekce: 'Dilekçe', durusma: 'Duruşma', karar: 'Karar', masraf: 'Masraf', belge: 'Belge', not: 'Not', diger: 'Diğer' };
+export const KIND_LABEL: Record<EventKind, string> = { tebligat: 'Tebligat', dilekce: 'Dilekçe', durusma: 'Duruşma', karar: 'Karar', masraf: 'Masraf', belge: 'Belge', not: 'Not', diger: 'Diğer' };
 
 export function CaseDetail() {
   const app = useApp();
@@ -50,6 +51,7 @@ export function CaseDetail() {
         <div className="head-actions">
           <button className="btn" onClick={() => setPetition(true)}>Dilekçe oluştur</button>
           {edit && <button className="btn" onClick={() => setEditing(true)}>Düzenle</button>}
+          {edit && app.me.role === 'ortak' && <button className="btn danger" onClick={() => deleteCase(app, c.id)}>Sil</button>}
           {edit && <button className="btn primary" onClick={() => setAdding(true)}>+ İşlem ekle</button>}
         </div>
       </div>
@@ -78,7 +80,10 @@ export function CaseDetail() {
               {[...pending, ...history].map((e: any) => (
                 <div key={e.id} className="tl-item">
                   <span className={`tl-dot ${e.pending ? 'rust' : e.kind === 'tebligat' || e.kind === 'durusma' ? 'blue' : ''}`} />
-                  <div className="tl-title">{e.pending ? e.title : (KIND_LABEL[e.kind as EventKind] && !e.title.startsWith(KIND_LABEL[e.kind as EventKind]) && e.kind !== 'belge' && e.kind !== 'not' ? `${e.title}` : e.title)}</div>
+                  <div className="tl-title between">
+                    <span>{e.title}</span>
+                    {edit && <button className="btn sm ghost danger" title="Kaydı sil" onClick={() => confirm('Bu kayıt silinsin mi?') && (e.pending ? app.remove('calendar_events', e.ev.id, 'Süre silindi') : app.remove('case_events', e.id, 'Kayıt silindi'))}>×</button>}
+                  </div>
                   <div className="tl-sub">
                     {e.pending
                       ? <>{e.detail ?? ''} · <DaysPill date={e.date} today={today} /></>
@@ -178,7 +183,7 @@ function AddEventModal({ caseId, onClose }: { caseId: string; onClose(): void })
   const { today, backend } = app;
   const c = app.cases.get(caseId)!;
   const [kind, setKind] = useState<EventKind | 'sure'>('tebligat');
-  const { v, bind } = useForm<any>({ date: today, title: '', detail: '', time: '10:00', place: '', amount: '', ledger_kind: 'harc', step: '' });
+  const { v, bind, setV } = useForm<any>({ date: today, title: '', detail: '', time: '10:00', place: '', amount: '', ledger_kind: 'Harç', step: '' });
 
   const save = async () => {
     const ok = await app.run(async () => {
@@ -188,8 +193,10 @@ function AddEventModal({ caseId, onClose }: { caseId: string; onClose(): void })
       } else if (kind === 'masraf') {
         const amount = num(v.amount);
         if (!amount) throw new Error('Tutar girin.');
-        await backend.insert('ledger', { client_id: c.client_id, case_id: caseId, date: v.date, kind: v.ledger_kind as LedgerKind, description: v.title || LEDGER_LABEL[v.ledger_kind as LedgerKind], amount });
-        await backend.insert('case_events', { case_id: caseId, date: v.date, kind: 'masraf', title: `Masraf · ${(v.title || LEDGER_LABEL[v.ledger_kind as LedgerKind]).toLowerCase()} ${tl(amount)}`, detail: 'avanstan düşüldü' });
+        const k = ledgerKindFromLabel(v.ledger_kind || 'Diğer');
+        const desc = v.title || ledgerLabel(k);
+        await backend.insert('ledger', { client_id: c.client_id, case_id: caseId, date: v.date, kind: k, description: desc, amount });
+        await backend.insert('case_events', { case_id: caseId, date: v.date, kind: 'masraf', title: `Masraf · ${desc.toLocaleLowerCase('tr')} ${tl(amount)}`, detail: 'avanstan düşüldü' });
       } else {
         if (!v.title) throw new Error('Başlık girin.');
         await backend.insert('case_events', { case_id: caseId, date: v.date, kind: kind as EventKind, title: v.title, detail: v.detail || null } as Partial<CaseEvent>);
@@ -217,7 +224,7 @@ function AddEventModal({ caseId, onClose }: { caseId: string; onClose(): void })
           <div className="row2">
             <Field label="Tarih"><input type="date" {...bind('date')} /></Field>
             {kind === 'durusma' ? <Field label="Saat"><input type="time" {...bind('time')} /></Field>
-              : kind === 'masraf' ? <Field label="Tür"><select {...bind('ledger_kind')}>{(['harc', 'gider_avansi', 'bilirkisi', 'yol', 'tebligat', 'diger'] as LedgerKind[]).map((k) => <option key={k} value={k}>{LEDGER_LABEL[k]}</option>)}</select></Field>
+              : kind === 'masraf' ? <Field label="Tür (seçin ya da yazın)"><ExpenseKindInput value={v.ledger_kind} onChange={(x) => setV((s: any) => ({ ...s, ledger_kind: x }))} /></Field>
               : <div />}
           </div>
           {kind === 'durusma' && <Field label="Salon / e-Duruşma"><input {...bind('place')} placeholder="Salon 4" /></Field>}
@@ -245,7 +252,7 @@ function CaseDeadlines({ caseId }: { caseId: string }) {
           {rows.map((e) => (
             <tr key={e.id} style={{ opacity: e.done ? 0.5 : 1 }}>
               <td className="nowrap">{fmt(e.date)}{e.time ? ` ${e.time}` : ''}</td>
-              <td>{e.kind === 'sure' ? 'Süre' : e.kind === 'durusma' ? 'Duruşma' : 'Hatırlatma'}</td>
+              <td>{calKindLabel(e.kind)}</td>
               <td>{e.title}{e.calc_detail && <div className="sub" style={{ whiteSpace: 'pre-line' }}>{e.calc_detail}</div>}</td>
               <td>{e.done ? <span className="pill green">Tamam</span> : <DaysPill date={e.date} today={today} />}</td>
               <td className="nowrap">{initials(users.get(e.assignee_id ?? '')?.full_name ?? '')}</td>
@@ -275,16 +282,16 @@ function CaseExpenses({ caseId }: { caseId: string }) {
   return (
     <div>
       <table className="t">
-        <thead><tr><th>Tarih</th><th>Açıklama</th><th>Tür</th><th className="r">Tutar</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.id}><td>{fmt(r.date)}</td><td>{r.description}</td><td>{LEDGER_LABEL[r.kind]}</td><td className="r">{r.kind === 'avans' ? '+' : '−'}{tl(r.amount).replace('₺', '₺')}</td></tr>)}</tbody>
-        <tfoot><tr><td colSpan={3}>Bu dosyada harcanan</td><td className="r">{tl(total)}</td></tr></tfoot>
+        <thead><tr><th>Tarih</th><th>Açıklama</th><th>Tür</th><th className="r">Tutar</th><th /></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.id}><td>{fmt(r.date)}</td><td>{r.description}</td><td>{ledgerLabel(r.kind)}</td><td className="r">{r.kind === 'avans' ? '+' : '−'}{tl(r.amount)}</td><td className="r">{app.canEdit(caseId) && <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Masraf kaydı silinsin mi?') && app.remove('ledger', r.id, 'Silindi')}>×</button>}</td></tr>)}</tbody>
+        <tfoot><tr><td colSpan={3}>Bu dosyada harcanan</td><td className="r">{tl(total)}</td><td /></tr></tfoot>
       </table>
       <div style={{ padding: 20 }}>
         <div className="between mb"><h3 style={{ margin: 0 }}>Karşı taraf vekalet ücreti</h3>{app.canEdit(caseId) && <button className="btn sm" onClick={() => setCfOpen(true)}>+ Ekle</button>}</div>
         {cf.length ? cf.map((f) => (
           <div key={f.id} className="list-row">
             <span>{fmt(f.awarded_on)} · {f.note || 'Hükmedilen vekalet ücreti'}</span>
-            <span>{tl(f.collected)} / {tl(f.amount)} {f.collected >= f.amount ? <span className="pill green">Tahsil edildi</span> : <button className="btn sm" onClick={() => {
+            <span className="flex">{app.canEdit(caseId) && <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Silinsin mi?') && app.remove('counsel_fees', f.id, 'Silindi')}>×</button>}{tl(f.collected)} / {tl(f.amount)} {f.collected >= f.amount ? <span className="pill green">Tahsil edildi</span> : <button className="btn sm" onClick={() => {
               const s = prompt('Tahsil edilen toplam tutar (₺)', String(f.amount));
               if (s) app.update('counsel_fees', f.id, { collected: num(s) }, 'Güncellendi');
             }}>Tahsilat gir</button>}</span>

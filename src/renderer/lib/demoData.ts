@@ -55,6 +55,21 @@ export function buildDemoDB(): DB {
     { id: 'd13', client_id: 'k-demir', case_type: 'İş davası (gizli)', court: 'Bursa 1. İş Mahkemesi', esas_no: '2026/140', client_role: 'Davalı', opposing_party: 'Cem Aktaş', value: 95000, stage: 'ilk_derece', status: 'acik', responsible_id: U.selin, current_step: 'Dilekçeler' },
   ];
 
+  // Sayfalamayı göstermek için ek dosyalar
+  const fillerCourts = ['Bursa 4. Asliye Hukuk Mahkemesi', 'İstanbul 9. Asliye Ticaret Mahkemesi', 'Bursa 2. Sulh Hukuk Mahkemesi', 'Bursa 5. İcra Dairesi', 'İstanbul 2. İş Mahkemesi'];
+  const fillerTypes = ['Alacak davası', 'Tazminat davası', 'Kira tespiti', 'İlamsız icra takibi', 'İşe iade'];
+  const fillerClients = ['k-demir', 'k-kara', 'k-ozturk', 'k-kaya'];
+  for (let i = 0; i < 14; i++) {
+    cases.push({
+      id: `d${20 + i}`, client_id: fillerClients[i % 4], case_type: fillerTypes[i % 5], court: fillerCourts[i % 5], esas_no: `${2024 + (i % 3)}/${300 + i * 17}`,
+      client_role: i % 3 ? 'Davacı' : 'Davalı', opposing_party: `Örnek Karşı Taraf ${i + 1}`, value: 50000 + i * 12500, stage: i % 5 === 3 ? 'icra' : 'ilk_derece',
+      status: i % 6 === 5 ? 'kapali' : 'acik', responsible_id: [U.ahmet, U.elif, U.mert][i % 3], current_step: i % 6 === 5 ? 'Kesinleşti' : 'Tahkikat',
+    });
+  }
+  cases.forEach((c, i) => { c.created_at = `${r(-400 + i * 30)}T09:00:00Z`; });
+  cases.find((c) => c.id === 'd1')!.created_at = `${r(-36)}T09:00:00Z`;
+  cases.find((c) => c.id === 'd2')!.created_at = `${r(-20)}T09:00:00Z`;
+
   const access: [string, string, 'edit' | 'view'][] = [
     ['d1', U.ahmet, 'edit'], ['d1', U.elif, 'edit'], ['d1', U.mert, 'view'],
     ['d2', U.ahmet, 'edit'], ['d2', U.ayse, 'edit'],
@@ -69,6 +84,8 @@ export function buildDemoDB(): DB {
     ['d11', U.ahmet, 'edit'], ['d11', U.mert, 'edit'],
     ['d12', U.selin, 'edit'], ['d12', U.ahmet, 'view'],
     ['d13', U.selin, 'edit'],
+    ...Array.from({ length: 14 }, (_, i): [string, string, 'edit' | 'view'] => [`d${20 + i}`, U.ahmet, 'edit']),
+    ...Array.from({ length: 14 }, (_, i): [string, string, 'edit' | 'view'] => [`d${20 + i}`, [U.ahmet, U.elif, U.mert][i % 3], 'edit']).filter((a) => a[1] !== U.ahmet),
   ];
   const case_access: DB['case_access'] = access.map(([case_id, user_id, level], i) => ({ id: `a${i}`, case_id, user_id, level }));
 
@@ -92,6 +109,7 @@ export function buildDemoDB(): DB {
     { id: 't7', case_id: 'd11', kind: 'durusma', title: 'Duruşma', date: T, time: '14:15', place: 'e-Duruşma', done: false, remind_days: 1, assignee_id: U.ahmet },
     { id: 't8', case_id: 'd3', kind: 'durusma', title: 'Duruşma', date: r(13), time: '11:00', place: 'Salon 2', done: false, remind_days: 2, assignee_id: U.elif },
     { id: 't9', case_id: 'd1', kind: 'durusma', title: 'Ön inceleme duruşması', date: r(56), time: '11:00', place: 'Salon 1', done: false, remind_days: 3, assignee_id: U.ahmet },
+    { id: 't11', case_id: 'd6', kind: 'Keşif', title: 'Mahallinde keşif', date: r(15), time: '10:00', place: 'Gemlik depo', done: false, remind_days: 2, assignee_id: U.ahmet },
     { id: 't10', case_id: 'd2', kind: 'hatirlatma', title: 'Araç için satış talebi', date: r(40), done: false, remind_days: 5, assignee_id: U.ahmet },
   ];
 
@@ -128,17 +146,17 @@ export function buildDemoDB(): DB {
   const monthStart = T.slice(0, 8) + '01';
   const prevMonth = addDays(monthStart, -1).slice(0, 8) + '01';
   const invoices: DB['invoices'] = [
-    { id: 'i1', agreement_id: 'f1', due_date: addDays(prevMonth, 14), amount: 25000, paid_on: addDays(prevMonth, 12), receipt_no: 'SMM-2026-118' },
-    { id: 'i2', agreement_id: 'f1', due_date: addDays(monthStart, 14), amount: 25000, paid_on: null, note: 'Fatura kesildi' },
-    { id: 'i3', agreement_id: 'f3', due_date: r(-60), amount: 30000, paid_on: r(-58), receipt_no: 'SMM-2026-097' },
-    { id: 'i4', agreement_id: 'f3', due_date: r(-30), amount: 30000, paid_on: r(-28), receipt_no: 'SMM-2026-109' },
-    { id: 'i5', agreement_id: 'f3', due_date: r(27), amount: 30000, paid_on: null },
-    { id: 'i6', agreement_id: 'f3', due_date: r(57), amount: 30000, paid_on: null },
-    { id: 'i7', agreement_id: 'f4', due_date: addDays(monthStart, 9), amount: 40000, paid_on: null },
-    { id: 'i8', agreement_id: 'f4', due_date: addDays(prevMonth, 9), amount: 40000, paid_on: null },
-    { id: 'i9', agreement_id: 'f5', due_date: r(-150), amount: 45000, paid_on: null },
-    { id: 'i10', agreement_id: 'f6', due_date: r(-20), amount: 60000, paid_on: r(-15), receipt_no: 'SMM-2026-115' },
-    { id: 'i11', agreement_id: 'f2', due_date: r(180), amount: 124000, paid_on: null, note: 'Karar sonrası' },
+    { id: 'i1', agreement_id: 'f1', client_id: 'k-demir', due_date: addDays(prevMonth, 14), amount: 25000, paid_on: addDays(prevMonth, 12), receipt_no: 'SMM-2026-118' },
+    { id: 'i2', agreement_id: 'f1', client_id: 'k-demir', due_date: addDays(monthStart, 14), amount: 25000, paid_on: null, note: 'Fatura kesildi' },
+    { id: 'i3', agreement_id: 'f3', client_id: 'k-demir', due_date: r(-60), amount: 30000, paid_on: r(-58), receipt_no: 'SMM-2026-097' },
+    { id: 'i4', agreement_id: 'f3', client_id: 'k-demir', due_date: r(-30), amount: 30000, paid_on: r(-28), receipt_no: 'SMM-2026-109' },
+    { id: 'i5', agreement_id: 'f3', client_id: 'k-demir', due_date: r(27), amount: 30000, paid_on: null },
+    { id: 'i6', agreement_id: 'f3', client_id: 'k-demir', due_date: r(57), amount: 30000, paid_on: null },
+    { id: 'i7', agreement_id: 'f4', client_id: 'k-kara', due_date: addDays(monthStart, 9), amount: 40000, paid_on: null },
+    { id: 'i8', agreement_id: 'f4', client_id: 'k-kara', due_date: addDays(prevMonth, 9), amount: 40000, paid_on: null },
+    { id: 'i9', agreement_id: 'f5', client_id: 'k-kaya', due_date: r(-150), amount: 45000, paid_on: null },
+    { id: 'i10', agreement_id: 'f6', client_id: 'k-ozturk', due_date: r(-20), amount: 60000, paid_on: r(-15), receipt_no: 'SMM-2026-115' },
+    { id: 'i11', agreement_id: 'f2', client_id: 'k-demir', due_date: r(180), amount: 124000, paid_on: null, note: 'Karar sonrası' },
   ];
 
   const counsel_fees: DB['counsel_fees'] = [

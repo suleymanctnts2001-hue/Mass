@@ -4,9 +4,19 @@ export interface NativeApi {
   openFile(name: string, data: Uint8Array): Promise<void>;
   saveFile(name: string, data: Uint8Array): Promise<string | null>;
   version(): Promise<string>;
-  onUpdateReady(cb: () => void): void;
+  /** Güncelleme durumunu dinler; dinlemeyi bırakan fonksiyonu döndürür */
+  onUpdateStatus(cb: (s: UpdateStatus) => void): () => void;
+  checkForUpdates(): Promise<UpdateStatus>;
   installUpdate(): void;
+  openReleasePage(): void;
 }
+
+export type UpdateStatus =
+  | { state: 'idle' | 'checking' | 'none' }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'manual'; version: string; url: string; message: string }
+  | { state: 'error'; message: string };
 
 declare global {
   interface Window { api?: NativeApi }
@@ -36,8 +46,10 @@ export const native: NativeApi = window.api ?? {
   async openFile(name, data) { downloadBlob(name, data, 'application/octet-stream'); },
   async saveFile(name, data) { downloadBlob(name, data, 'application/octet-stream'); return name; },
   async version() { return 'web'; },
-  onUpdateReady() {},
+  onUpdateStatus() { return () => {}; },
+  async checkForUpdates() { return { state: 'none' }; },
   installUpdate() {},
+  openReleasePage() {},
 };
 
 /** PDF çıktıları için ortak yazdırma şablonu */

@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../store';
-import { ROLE_LABEL, type Profile, type Role } from '../lib/types';
+import { ROLE_LABEL } from '../lib/types';
 import { fixedHolidays, unitLabel, type DeadlineType } from '../lib/deadlines';
 import { fmt, dayName } from '../lib/dates';
 import { Empty, Field, Modal, num, useForm } from '../components/ui';
-import { native } from '../lib/native';
+import { native, type UpdateStatus } from '../lib/native';
 
-type Tab = 'account' | 'users' | 'access' | 'holidays' | 'types' | 'rates' | 'backup';
+type Tab = 'account' | 'holidays' | 'types' | 'rates' | 'backup';
 
 export function Settings() {
   const { me } = useApp();
   const [tab, setTab] = useState<Tab>('account');
   const tabs: [Tab, string, boolean][] = [
-    ['account', 'Hesabım', true], ['users', 'Kullanıcılar', me.is_admin], ['access', 'Dosya yetkileri', me.is_admin],
+    ['account', 'Hesabım', true],
     ['holidays', 'Tatiller', true], ['types', 'Süre türleri', true], ['rates', 'Faiz oranları', true], ['backup', 'Yedek', me.role === 'ortak'],
   ];
   return (
@@ -22,8 +22,6 @@ export function Settings() {
         <div className="tabs">{tabs.filter((t) => t[2]).map(([k, l]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
         <div style={{ padding: 24 }}>
           {tab === 'account' && <Account />}
-          {tab === 'users' && <Users />}
-          {tab === 'access' && <AccessAdmin />}
           {tab === 'holidays' && <Holidays />}
           {tab === 'types' && <Types />}
           {tab === 'rates' && <Rates />}
@@ -45,7 +43,7 @@ function Account() {
       <div className="kv mb">
         <div><div className="k">Kullanıcı adı</div><div className="v strong">{app.me.username}</div></div>
         <div><div className="k">Rol</div><div className="v strong">{ROLE_LABEL[app.me.role]}{app.me.is_admin ? ' · yönetici' : ''}</div></div>
-        <div><div className="k">Sürüm</div><div className="v">{ver}</div></div>
+        <div><div className="k">Sürüm</div><div className="v">{ver} <UpdateCheck /></div></div>
         <div><div className="k">Bağlantı</div><div className="v">{app.backend.mode === 'demo' ? 'Demo (yerel)' : 'Supabase · şifreli'}</div></div>
       </div>
       <h3>Şifre değiştir</h3>
@@ -59,104 +57,21 @@ function Account() {
   );
 }
 
-function Users() {
+function UpdateCheck() {
   const app = useApp();
-  const [edit, setEdit] = useState<Profile | 'new' | null>(null);
-  return (
-    <>
-      <div className="between mb"><div className="sub">Kullanıcıları yalnızca yönetici ekler. Pasif kullanıcı giriş yapamaz; kayıtları silinmez.</div><button className="btn primary" onClick={() => setEdit('new')}>+ Kullanıcı ekle</button></div>
-      <table className="t">
-        <thead><tr><th>Ad soyad</th><th>Kullanıcı adı</th><th>Rol</th><th>Yönetici</th><th>Durum</th><th></th></tr></thead>
-        <tbody>{app.db.profiles.map((p) => (
-          <tr key={p.id}><td>{p.full_name}</td><td>{p.username}</td><td>{ROLE_LABEL[p.role]}</td><td>{p.is_admin ? 'Evet' : ''}</td>
-            <td>{p.active ? <span className="pill green">Etkin</span> : <span className="pill grey">Pasif</span>}</td>
-            <td className="r"><button className="btn sm" onClick={() => setEdit(p)}>Düzenle</button></td></tr>
-        ))}</tbody>
-      </table>
-      <div className="notice mt">
-        <b>Roller:</b> Ortak — her şey, işlem kaydı ve ayarlar · Avukat — kendisine açık dosyalar ve ücret bilgileri · Stajyer — kendisine açık dosyalar, ücret bilgisi görmez · Kâtip — kendisine açık dosyalarda evrak ve masraf işlemleri, dosya açamaz, ücret bilgisi görmez. Dosya içeriğine erişim her durumda dosya bazlı yetkiyle sınırlıdır.
-      </div>
-      {edit && <UserModal user={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
-    </>
-  );
-}
-
-function UserModal({ user, onClose }: { user: Profile | null; onClose(): void }) {
-  const app = useApp();
-  const { v, bind } = useForm<any>(user ? { ...user, password: '' } : { username: '', full_name: '', role: 'avukat', is_admin: false, active: true, password: '' });
-  const save = async () => {
-    if (!user) {
-      if (!/^[a-z0-9._-]{3,32}$/.test(v.username)) return app.toast('Kullanıcı adı 3-32 karakter: küçük harf, rakam, nokta, tire.', true);
-      if (String(v.password).length < 10) return app.toast('Şifre en az 10 karakter olmalı.', true);
-      const ok = await app.run(async () => { await app.backend.createUser({ username: v.username, full_name: v.full_name, role: v.role as Role, is_admin: !!v.is_admin, password: v.password }); return true; }, 'Kullanıcı eklendi');
-      if (ok) onClose();
-    } else {
-      const ok = await app.run(async () => {
-        await app.backend.updateUser(user.id, { full_name: v.full_name, role: v.role, is_admin: !!v.is_admin, active: !!v.active });
-        if (v.password) {
-          if (String(v.password).length < 10) throw new Error('Şifre en az 10 karakter olmalı.');
-          await app.backend.resetPassword(user.id, v.password);
-        }
-        return true;
-      }, 'Kullanıcı güncellendi');
-      if (ok) onClose();
-    }
+  const [s, setS] = useState<UpdateStatus>({ state: 'idle' });
+  useEffect(() => native.onUpdateStatus(setS), []);
+  const text: Record<string, string> = {
+    checking: 'denetleniyor…', none: 'güncel', error: 'denetlenemedi',
   };
   return (
-    <Modal title={user ? user.full_name : 'Yeni kullanıcı'} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
-      <div className="row2">
-        <Field label="Ad soyad"><input {...bind('full_name')} /></Field>
-        <Field label="Kullanıcı adı"><input {...bind('username')} disabled={!!user} placeholder="ahmet" /></Field>
-      </div>
-      <div className="row2">
-        <Field label="Rol"><select {...bind('role')}>{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-        <Field label={user ? 'Yeni şifre (değiştirmek için)' : 'İlk şifre'}><input type="password" {...bind('password')} autoComplete="new-password" /></Field>
-      </div>
-      <label className="chk"><input type="checkbox" checked={!!v.is_admin} onChange={bind('is_admin').onChange} /> Yönetici (kullanıcı ekler, yetki dağıtır)</label>
-      {user && <label className="chk"><input type="checkbox" checked={!!v.active} onChange={bind('active').onChange} /> Etkin</label>}
-    </Modal>
-  );
-}
-
-function AccessAdmin() {
-  const app = useApp();
-  const [idx, setIdx] = useState<Awaited<ReturnType<typeof app.backend.adminCaseIndex>> | null>(null);
-  const [sel, setSel] = useState<string | null>(null);
-  const [acc, setAcc] = useState<{ user_id: string; level: string }[]>([]);
-  const [q, setQ] = useState('');
-  useEffect(() => { app.backend.adminCaseIndex().then(setIdx).catch((e) => app.toast(e.message, true)); }, []); // eslint-disable-line
-  useEffect(() => { if (sel) app.backend.adminCaseAccess(sel).then(setAcc); }, [sel, app.db.case_access]); // eslint-disable-line
-
-  const set = async (uid: string, level: 'edit' | 'view' | 'none') => {
-    await app.run(() => app.backend.setCaseAccess(sel!, uid, level), 'Yetki güncellendi');
-    setAcc(await app.backend.adminCaseAccess(sel!));
-  };
-  const rows = (idx ?? []).filter((c) => !q || `${c.court} ${c.esas_no} ${c.client_name}`.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')));
-  return (
-    <div className="grid-main" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px' }}>
-      <div>
-        <div className="sub mb">Yönetici, yetki dağıtmak için tüm dosyaların künyesini görür; içeriğini yalnızca kendisine yetki verilmişse görür.</div>
-        <input className="inp mb" placeholder="Ara…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div style={{ maxHeight: 480, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
-          <table className="t"><tbody>{rows.map((c) => (
-            <tr key={c.id} className={`click ${sel === c.id ? 'sel' : ''}`} onClick={() => setSel(c.id)}><td>{c.court}<div className="sub">{c.esas_no} E.</div></td><td>{c.client_name}</td></tr>
-          ))}</tbody></table>
-        </div>
-      </div>
-      <div className="card pad">
-        {sel ? app.db.profiles.filter((p) => p.active).map((p) => {
-          const cur = acc.find((a) => a.user_id === p.id)?.level ?? 'none';
-          return (
-            <div key={p.id} className="between" style={{ padding: '6px 0' }}>
-              <span>{p.full_name}</span>
-              <select className="inp" style={{ width: 160, padding: '4px 8px' }} value={cur} onChange={(e) => set(p.id, e.target.value as any)}>
-                <option value="edit">Düzenler</option><option value="view">Yalnızca görür</option><option value="none">Göremez</option>
-              </select>
-            </div>
-          );
-        }) : <Empty>Dosya seçin.</Empty>}
-      </div>
-    </div>
+    <span className="sub">
+      {s.state === 'downloading' ? ` · ${s.version} indiriliyor %${s.percent}` : s.state === 'ready' ? ` · ${s.version} kurulmaya hazır` : s.state === 'manual' ? ` · ${s.version} çıktı` : text[s.state] ? ` · ${text[s.state]}` : ''}
+      {' '}<button className="btn sm ghost" disabled={s.state === 'checking' || s.state === 'downloading'} onClick={async () => {
+        const r = await native.checkForUpdates();
+        if (r.state === 'error') app.toast('Güncelleme denetlenemedi: ' + r.message, true);
+      }}>Güncellemeleri denetle</button>
+    </span>
   );
 }
 

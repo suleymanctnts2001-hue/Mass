@@ -176,6 +176,16 @@ export class SupabaseBackend implements Backend {
     await this.fn({ action: 'reset_password', id, password, username: data?.username });
   }
 
+  async deleteUser(id: string) {
+    await this.fn({ action: 'delete', id });
+  }
+
+  async adminUserAccess(userId: string) {
+    const { data, error } = await this.sb.rpc('admin_user_access', { p_user: userId });
+    if (error) throw new Error(friendly(error.message));
+    return data ?? [];
+  }
+
   async adminCaseIndex() {
     const { data, error } = await this.sb.rpc('admin_case_index');
     if (error) throw new Error(friendly(error.message));
@@ -216,5 +226,6 @@ function normalize(row: any) {
 function friendly(msg: string) {
   if (/row-level security|permission denied|yetkisiz/i.test(msg)) return 'Bu işlem için yetkiniz yok.';
   if (/duplicate key/i.test(msg)) return 'Bu kayıt zaten var.';
+  if (/foreign key/i.test(msg)) return 'Bu kayda bağlı başka kayıtlar olduğu için silinemedi (ör. müvekkilin dosyaları).';
   return msg;
 }

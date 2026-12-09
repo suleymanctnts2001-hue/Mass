@@ -3,11 +3,11 @@ import { useApp } from '../store';
 import { addDays, fmt, parse } from '../lib/dates';
 import { initials, tl } from '../lib/format';
 import { caseLabel, unpaidInvoices, upcoming } from '../lib/derive';
-import { STAGES } from '../lib/types';
+import { STAGES, calKindLabel } from '../lib/types';
 import { DaysPill, Empty } from '../components/ui';
 import { native, printDoc } from '../lib/native';
 
-type Tab = 'deadlines' | 'workload' | 'open' | 'receivables' | 'income';
+type Tab = 'deadlines' | 'open' | 'receivables' | 'income';
 
 export function Reports() {
   const app = useApp();
@@ -16,22 +16,13 @@ export function Reports() {
   const [range, setRange] = useState(30);
   const [year, setYear] = useState(Number(today.slice(0, 4)));
 
-  const dl = upcoming(db, range, today, ['sure', 'durusma']);
-  const staff = db.profiles.filter((p) => p.active && p.role !== 'katip');
-  const workload = staff.map((p) => {
-    const mine = db.cases.filter((c) => c.responsible_id === p.id && c.status === 'acik');
-    const d30 = upcoming(db, 30, today).filter((e) => (e.assignee_id ?? cases.get(e.case_id ?? '')?.responsible_id) === p.id).length;
-    const hear = upcoming(db, 30, today, ['durusma']).filter((e) => (e.assignee_id ?? cases.get(e.case_id ?? '')?.responsible_id) === p.id).length;
-    return { p, open: mine.length, d30, hear, byStage: STAGES.map((s) => mine.filter((c) => c.stage === s.id).length) };
-  });
-  const maxOpen = Math.max(1, ...workload.map((w) => w.open));
+  const dl = upcoming(db, range, today, null);
   const unpaid = unpaidInvoices(db).filter((i) => !i.contingent).sort((a, b) => a.due_date.localeCompare(b.due_date));
   const income = useMemo(() => {
-    const ag = new Map(db.fee_agreements.map((a) => [a.id, a]));
     const m = new Map<string, { fee: number; months: number[] }>();
     for (const i of db.invoices) {
       if (!i.paid_on || !i.paid_on.startsWith(String(year))) continue;
-      const cid = ag.get(i.agreement_id)?.client_id ?? '';
+      const cid = i.client_id;
       const r = m.get(cid) ?? { fee: 0, months: Array(12).fill(0) };
       r.fee += i.amount; r.months[parse(i.paid_on).getUTCMonth()] += i.amount;
       m.set(cid, r);
@@ -44,7 +35,7 @@ export function Reports() {
       m.set(cid, r);
     }
     return [...m.entries()].map(([cid, r]) => ({ client: clients.get(cid), ...r })).sort((a, b) => b.fee - a.fee);
-  }, [db.invoices, db.fee_agreements, db.counsel_fees, year, clients, cases]);
+  }, [db.invoices, db.counsel_fees, year, clients, cases]);
   const incomeTotal = income.reduce((s, r) => s + r.fee, 0);
 
   const exportCsv = (name: string, rows: (string | number)[][]) => {
@@ -53,7 +44,7 @@ export function Reports() {
     app.backend.logExport(`Rapor CSV: ${name}`).catch(() => {});
   };
 
-  const tabs: [Tab, string][] = [['deadlines', 'Yaklaşan süreler'], ['workload', 'Avukat başına iş yükü'], ['open', 'Açık dosyalar'], ['receivables', 'Tahsil edilmemiş alacaklar'], ['income', 'Müvekkil bazında gelir']];
+  const tabs: [Tab, string][] = [['deadlines', 'Yaklaşan süreler'], ['open', 'Açık dosyalar'], ['receivables', 'Tahsil edilmemiş alacaklar'], ['income', 'Müvekkil bazında gelir']];
 
   return (
     <>
@@ -75,34 +66,12 @@ export function Reports() {
               <tbody>{dl.map((e) => { const c = cases.get(e.case_id ?? ''); return (
                 <tr key={e.id} className="click" onClick={() => c && app.go({ page: 'case', id: c.id })}>
                   <td className="nowrap">{fmt(e.date)} {e.time}</td><td><DaysPill date={e.date} today={today} /></td>
-                  <td>{e.kind === 'durusma' ? 'Duruşma' : e.title}</td><td>{c ? caseLabel(c) : '—'}</td><td>{c ? clients.get(c.client_id)?.name : ''}</td>
+                  <td>{e.kind === 'durusma' ? 'Duruşma' : e.title}{e.kind !== 'sure' && e.kind !== 'durusma' ? <span className="sub"> · {calKindLabel(e.kind)}</span> : null}</td><td>{c ? caseLabel(c) : '—'}</td><td>{c ? clients.get(c.client_id)?.name : ''}</td>
                   <td>{initials(users.get(e.assignee_id ?? '')?.full_name ?? '')}</td>
                 </tr>); })}</tbody>
             </table>
             {!dl.length && <Empty>Kayıt yok.</Empty>}
           </>
-        )}
-
-        {tab === 'workload' && (
-          <div style={{ padding: 24 }}>
-            <div className="bars">
-              {workload.map((w) => (
-                <div key={w.p.id} className="bar-row">
-                  <span>Av. {w.p.full_name}</span>
-                  <div className="bar" title={STAGES.map((s, i) => `${s.label}: ${w.byStage[i]}`).join(' · ')}>
-                    {w.byStage.map((n, i) => <div key={i} style={{ width: `${(n / maxOpen) * 100}%`, background: ['#1a2440', '#2c5aa0', '#7c93c4', '#b5532a'][i] }} />)}
-                  </div>
-                  <span className="strong">{w.open}</span>
-                </div>
-              ))}
-            </div>
-            <div className="legend mt" style={{ fontSize: 13 }}>{STAGES.map((s, i) => <span key={s.id}><i style={{ background: ['#1a2440', '#2c5aa0', '#7c93c4', '#b5532a'][i] }} />{s.label}</span>)}</div>
-            <table className="t mt">
-              <thead><tr><th>Avukat</th><th className="r">Açık dosya (sorumlu)</th><th className="r">30 gün içinde süre</th><th className="r">30 gün içinde duruşma</th></tr></thead>
-              <tbody>{workload.map((w) => <tr key={w.p.id}><td>Av. {w.p.full_name}</td><td className="r">{w.open}</td><td className="r">{w.d30}</td><td className="r">{w.hear}</td></tr>)}</tbody>
-            </table>
-            <div className="fineprint">Yalnızca size açık dosyalar sayılır.</div>
-          </div>
         )}
 
         {tab === 'open' && (
@@ -125,10 +94,11 @@ export function Reports() {
           <>
             <table className="t">
               <thead><tr><th>Vade</th><th>Gecikme</th><th>Müvekkil</th><th>Kalem</th><th className="r">Tutar</th></tr></thead>
-              <tbody>{unpaid.map((i) => { const a = db.fee_agreements.find((x) => x.id === i.agreement_id); const late = i.due_date < today; return (
+              <tbody>{unpaid.map((i) => { const a = db.fee_agreements.find((x) => x.id === i.agreement_id);
+                const label = a?.title ?? i.description ?? 'Tahsilat'; const late = i.due_date < today; return (
                 <tr key={i.id} className="click" onClick={() => app.go({ page: 'finance', id: i.client_id })}>
                   <td>{fmt(i.due_date)}</td><td>{late ? <DaysPill date={i.due_date} today={today} /> : <span className="sub">Vadesi gelmedi</span>}</td>
-                  <td>{clients.get(i.client_id)?.name}</td><td>{a?.title}</td><td className="r">{tl(i.amount)}</td>
+                  <td>{clients.get(i.client_id)?.name}</td><td>{label}</td><td className="r">{tl(i.amount)}</td>
                 </tr>); })}</tbody>
               <tfoot><tr><td colSpan={4}>Toplam (başarı ücretleri hariç)</td><td className="r">{tl(unpaid.reduce((s, i) => s + i.amount, 0))}</td></tr></tfoot>
             </table>

@@ -58,6 +58,16 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (body.action === 'delete') {
+      const { count } = await admin.from('cases').select('id', { count: 'exact', head: true }).eq('responsible_id', body.id);
+      if (count) return json({ error: `Kullanıcı ${count} dosyanın sorumlusu. Önce bu dosyaların sorumlusunu değiştirin ya da kullanıcıyı pasif yapın.` }, 400);
+      const { data: me } = await asCaller.auth.getUser();
+      if (me.user?.id === body.id) return json({ error: 'Kendinizi silemezsiniz.' }, 400);
+      const { error } = await admin.auth.admin.deleteUser(body.id);
+      if (error) return json({ error: error.message }, 400);
+      return json({ ok: true });
+    }
+
     if (body.action === 'set_active') {
       // Pasif kullanıcının oturumları da kapatılır
       const { error } = await admin.auth.admin.updateUserById(body.id, { ban_duration: body.active ? 'none' : '876000h' });

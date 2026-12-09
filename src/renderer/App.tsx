@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend, type Backend } from './lib/backend';
 import type { DB } from './lib/demoData';
 import type { Profile } from './lib/types';
-import { ROLE_LABEL } from './lib/types';
+import { ROLE_LABEL, calKindLabel } from './lib/types';
 import { AppProvider, useApp, type Page } from './store';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
@@ -16,8 +16,9 @@ import { Enforcement } from './pages/Enforcement';
 import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
 import { AuditLog } from './pages/AuditLog';
+import { Users } from './pages/Users';
 import { CommandPalette } from './components/CommandPalette';
-import { native } from './lib/native';
+import { native, type UpdateStatus } from './lib/native';
 import { daysLeft } from './lib/derive';
 import { caseLabel } from './lib/derive';
 import { fmt } from './lib/dates';
@@ -76,18 +77,41 @@ const NAV: { page: Page; label: string; ortakOnly?: boolean }[] = [
   { page: 'documents', label: 'Belgeler' },
   { page: 'enforcement', label: 'İcra takibi' },
 ];
-const NAV2: { page: Page; label: string; ortakOnly?: boolean }[] = [
+const NAV2: { page: Page; label: string; ortakOnly?: boolean; adminOnly?: boolean }[] = [
   { page: 'reports', label: 'Raporlar' },
+  { page: 'users', label: 'Kullanıcılar ve yetkiler', adminOnly: true },
   { page: 'audit', label: 'İşlem kaydı', ortakOnly: true },
   { page: 'settings', label: 'Ayarlar' },
 ];
+
+function UpdateBanner({ s }: { s: UpdateStatus }) {
+  if (s.state === 'downloading') return (
+    <div className="update-box">
+      <div>Yeni sürüm {s.version} indiriliyor… %{s.percent}</div>
+      <div className="bar"><i style={{ width: `${s.percent}%` }} /></div>
+    </div>
+  );
+  if (s.state === 'ready') return (
+    <div className="update-box">
+      <div>Sürüm {s.version} hazır.</div>
+      <button className="btn sm rust" onClick={() => native.installUpdate()}>Yeniden başlat ve güncelle</button>
+    </div>
+  );
+  if (s.state === 'manual') return (
+    <div className="update-box">
+      <div>Sürüm {s.version} çıktı. {s.message}</div>
+      <button className="btn sm" onClick={() => native.openReleasePage()}>İndirme sayfası</button>
+    </div>
+  );
+  return null;
+}
 
 function Shell() {
   const app = useApp();
   const { route, go, me, db, backend } = app;
   const [palette, setPalette] = useState(false);
   const [locked, setLocked] = useState(false);
-  const [update, setUpdate] = useState(false);
+  const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle' });
 
   // Ctrl/Cmd+K hızlı arama
   useEffect(() => {
@@ -107,7 +131,7 @@ function Shell() {
     return () => { ['mousemove', 'keydown', 'mousedown', 'wheel'].forEach((ev) => window.removeEventListener(ev, bump)); clearInterval(t); };
   }, []);
 
-  useEffect(() => native.onUpdateReady(() => setUpdate(true)), []);
+  useEffect(() => native.onUpdateStatus(setUpdate), []);
 
   // Süre ve duruşma bildirimleri (3-5 gün önceden; her olay için günde bir kez)
   useEffect(() => {
@@ -125,7 +149,7 @@ function Shell() {
         if (sent[e.id] === tag) continue;
         const c = e.case_id ? app.cases.get(e.case_id) : undefined;
         const when = d === 0 ? 'Bugün' : `${d} gün kaldı (${fmt(e.date)})`;
-        const n = new Notification(`${e.kind === 'durusma' ? 'Duruşma' : e.kind === 'sure' ? 'Süre' : 'Hatırlatma'}: ${e.title}`, {
+        const n = new Notification(`${calKindLabel(e.kind)}: ${e.title}`, {
           body: `${when}${e.time ? ' · ' + e.time : ''}${c ? '\n' + caseLabel(c) : ''}`,
         });
         n.onclick = () => { window.focus(); if (c) go({ page: 'case', id: c.id }); };
@@ -155,6 +179,7 @@ function Shell() {
     case 'reports': page = <Reports />; break;
     case 'settings': page = <Settings />; break;
     case 'audit': page = <AuditLog />; break;
+    case 'users': page = <Users />; break;
   }
 
   return (
@@ -169,11 +194,11 @@ function Shell() {
             </button>
           ))}
           <div className="nav-sep" />
-          {NAV2.filter((n) => !n.ortakOnly || me.role === 'ortak').map((n) => (
+          {NAV2.filter((n) => (!n.ortakOnly || me.role === 'ortak') && (!n.adminOnly || me.is_admin)).map((n) => (
             <button key={n.page} className={active === n.page ? 'active' : ''} onClick={() => go({ page: n.page })}>{n.label}</button>
           ))}
         </nav>
-        {update && <button className="btn sm rust" style={{ margin: '12px 16px' }} onClick={() => native.installUpdate()}>Güncellemeyi kur</button>}
+        <UpdateBanner s={update} />
         {backend.mode === 'demo' && <div className="demo-tag">DEMO modu · veriler bu bilgisayarda</div>}
         <div className="me">
           <div>Av. {me.full_name}</div>

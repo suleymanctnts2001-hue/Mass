@@ -6,7 +6,7 @@ import { caseLabel } from '../lib/derive';
 import { inAdliTatil } from '../lib/deadlines';
 import { Field, Modal, useForm } from '../components/ui';
 import { initials } from '../lib/format';
-import type { CalEvent } from '../lib/types';
+import { calKindClass, calKindFromLabel, calKindLabel, CAL_KIND_LABEL, type CalEvent } from '../lib/types';
 
 function shortWho(app: ReturnType<typeof useApp>, e: CalEvent) {
   const c = e.case_id ? app.cases.get(e.case_id) : undefined;
@@ -14,6 +14,7 @@ function shortWho(app: ReturnType<typeof useApp>, e: CalEvent) {
     const court = c ? c.court.replace(/^\S+ (\d+\. )?/, '').replace(' Mahkemesi', ' Mah.').replace('Hukuk Mah.', 'Huk.') : e.title;
     return `${e.time ?? ''} ${court}`.trim();
   }
+  if (!(e.kind in CAL_KIND_LABEL)) return `${e.time ? e.time + ' ' : ''}${e.kind}: ${e.title}`;
   const cl = c ? app.clients.get(c.client_id) : undefined;
   let who = '';
   if (cl) {
@@ -66,6 +67,7 @@ export function CalendarPage() {
             <span><i style={{ background: 'var(--rust)' }} />Süre sonu</span>
             <span><i style={{ background: 'var(--blue)' }} />Duruşma</span>
             <span><i style={{ background: '#d9a43a' }} />Hatırlatma</span>
+            <span><i style={{ background: '#8a6bbd' }} />Diğer</span>
           </div>
           <button className={`btn ${mine ? 'primary' : ''}`} onClick={() => setMine(!mine)}>Sadece benim dosyalarım</button>
         </div>
@@ -97,7 +99,7 @@ export function CalendarPage() {
                     </div>
                     {h && <div className="hname">{h.name}</div>}
                     {evs.slice(0, 3).map((e) => (
-                      <div key={e.id} className={`ev ${e.kind} ${e.done ? 'done' : ''}`}>{shortWho(app, e)}</div>
+                      <div key={e.id} className={`ev ${calKindClass(e.kind)} ${e.done ? 'done' : ''}`}>{shortWho(app, e)}</div>
                     ))}
                     {evs.length > 3 && <div className="sub" style={{ fontSize: 11 }}>+{evs.length - 3} daha</div>}
                   </div>
@@ -119,15 +121,18 @@ export function CalendarPage() {
 function DayModal({ date, events, onClose }: { date: string; events: CalEvent[]; onClose(): void }) {
   const app = useApp();
   const [adding, setAdding] = useState(false);
-  const { v, bind } = useForm<any>({ kind: 'hatirlatma', title: '', time: '', place: '', case_id: '', remind_days: 3 });
+  const { v, bind } = useForm<any>({ kindText: 'Hatırlatma', title: '', time: '', place: '', case_id: '', remind_days: 3 });
+  const usedKinds = [...new Set(app.db.calendar_events.map((e) => e.kind).filter((k) => !(k in CAL_KIND_LABEL)))];
+  const kind = calKindFromLabel(v.kindText || 'Hatırlatma');
   const h = app.db.holidays.find((x) => x.date === date);
   const editable = app.db.cases.filter((c) => app.canEdit(c.id) && c.status === 'acik');
 
   const save = async () => {
-    if (!v.title && v.kind !== 'durusma') return app.toast('Başlık girin.', true);
+    if (!v.title && kind !== 'durusma') return app.toast('Başlık girin.', true);
+    if (!kind) return app.toast('Tür girin.', true);
     const c = v.case_id ? app.cases.get(v.case_id) : undefined;
     await app.insert('calendar_events', {
-      kind: v.kind, title: v.title || 'Duruşma', date, time: v.time || null, place: v.place || null, case_id: v.case_id || null,
+      kind, title: v.title || 'Duruşma', date, time: v.time || null, place: v.place || null, case_id: v.case_id || null,
       done: false, remind_days: Number(v.remind_days), assignee_id: c?.responsible_id ?? app.me.id,
     }, 'Takvime eklendi');
     setAdding(false);
@@ -143,10 +148,13 @@ function DayModal({ date, events, onClose }: { date: string; events: CalEvent[];
           return (
             <div key={e.id} className="list-row" style={{ opacity: e.done ? 0.5 : 1 }}>
               <div style={{ cursor: c ? 'pointer' : 'default' }} onClick={() => { if (c) { app.go({ page: 'case', id: c.id }); onClose(); } }}>
-                <div className="strong">{e.time ? e.time + ' · ' : ''}{e.title}</div>
+                <div className="strong">{e.time ? e.time + ' · ' : ''}{e.title} <span className={`ev ${calKindClass(e.kind)}`} style={{ display: 'inline-block', padding: '1px 6px' }}>{calKindLabel(e.kind)}</span></div>
                 <div className="sub">{c ? `${caseLabel(c)} · ${app.clients.get(c.client_id)?.name}` : 'Genel'}{e.place ? ` · ${e.place}` : ''} · {initials(app.users.get(e.assignee_id ?? '')?.full_name ?? '')}</div>
               </div>
-              {app.canEdit(e.case_id) && <button className="btn sm" onClick={() => app.update('calendar_events', e.id, { done: !e.done })}>{e.done ? 'Geri al' : 'Yapıldı'}</button>}
+              {app.canEdit(e.case_id) && <span className="flex">
+                <button className="btn sm" onClick={() => app.update('calendar_events', e.id, { done: !e.done })}>{e.done ? 'Geri al' : 'Yapıldı'}</button>
+                <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Takvim kaydı silinsin mi?') && app.remove('calendar_events', e.id, 'Silindi')}>×</button>
+              </span>}
             </div>
           );
         })}
@@ -155,7 +163,7 @@ function DayModal({ date, events, onClose }: { date: string; events: CalEvent[];
       {adding ? (
         <div className="mt">
           <div className="row2">
-            <Field label="Tür"><select {...bind('kind')}><option value="hatirlatma">Hatırlatma</option><option value="durusma">Duruşma</option><option value="sure">Süre sonu</option></select></Field>
+            <Field label="Tür (seçin ya da yazın)"><input list="cal-kinds" {...bind('kindText')} placeholder="Keşif, toplantı, müvekkil görüşmesi…" /><datalist id="cal-kinds">{[...Object.values(CAL_KIND_LABEL), ...usedKinds].map((k) => <option key={k} value={k} />)}</datalist></Field>
             <Field label="Saat"><input type="time" {...bind('time')} /></Field>
           </div>
           <Field label="Başlık"><input {...bind('title')} autoFocus /></Field>
@@ -163,7 +171,7 @@ function DayModal({ date, events, onClose }: { date: string; events: CalEvent[];
             <Field label="Dosya (isteğe bağlı)"><select {...bind('case_id')}><option value="">—</option>{editable.map((c) => <option key={c.id} value={c.id}>{caseLabel(c)}</option>)}</select></Field>
             <Field label="Kaç gün önce hatırlat"><input type="number" min={0} max={30} {...bind('remind_days')} /></Field>
           </div>
-          {v.kind === 'durusma' && <Field label="Salon / e-Duruşma"><input {...bind('place')} /></Field>}
+          {kind === 'durusma' && <Field label="Salon / e-Duruşma"><input {...bind('place')} /></Field>}
           <div className="flex"><button className="btn primary" onClick={save}>Ekle</button><button className="btn" onClick={() => setAdding(false)}>Vazgeç</button></div>
         </div>
       ) : (

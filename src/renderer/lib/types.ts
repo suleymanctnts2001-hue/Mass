@@ -84,7 +84,16 @@ export interface CaseEvent {
   created_at?: string;
 }
 
-export type CalKind = 'sure' | 'durusma' | 'hatirlatma';
+/** Takvim türü: üç sabit tür ya da kullanıcının yazdığı serbest tür */
+export type CalKind = 'sure' | 'durusma' | 'hatirlatma' | (string & {});
+export const CAL_KIND_LABEL: Record<string, string> = { sure: 'Süre sonu', durusma: 'Duruşma', hatirlatma: 'Hatırlatma' };
+export function calKindLabel(k: string): string { return CAL_KIND_LABEL[k] ?? k; }
+export function calKindClass(k: string): string { return k in CAL_KIND_LABEL ? k : 'ozel'; }
+export function calKindFromLabel(label: string): string {
+  const t = label.trim();
+  const hit = Object.entries(CAL_KIND_LABEL).find(([, l]) => l.toLocaleLowerCase('tr') === t.toLocaleLowerCase('tr'));
+  return hit ? hit[0] : t;
+}
 export interface CalEvent {
   id: string;
   case_id?: string | null;
@@ -100,8 +109,16 @@ export interface CalEvent {
   created_by?: string;
 }
 
-export type LedgerKind = 'avans' | 'harc' | 'gider_avansi' | 'bilirkisi' | 'yol' | 'tebligat' | 'diger' | 'iade';
-export const LEDGER_LABEL: Record<LedgerKind, string> = {
+/** Masraf türü: sabit türler ya da kullanıcının yazdığı serbest tür. 'avans' bakiyeyi artırır, diğerleri azaltır. */
+export type LedgerKind = 'avans' | 'harc' | 'gider_avansi' | 'bilirkisi' | 'yol' | 'tebligat' | 'diger' | 'iade' | (string & {});
+export const EXPENSE_KINDS = ['harc', 'gider_avansi', 'bilirkisi', 'yol', 'tebligat', 'diger'];
+export function ledgerLabel(k: string): string { return LEDGER_LABEL[k] ?? k; }
+export function ledgerKindFromLabel(label: string): string {
+  const t = label.trim();
+  const hit = Object.entries(LEDGER_LABEL).find(([, l]) => l.toLocaleLowerCase('tr') === t.toLocaleLowerCase('tr'));
+  return hit ? hit[0] : t;
+}
+export const LEDGER_LABEL: Record<string, string> = {
   avans: 'Avans', harc: 'Harç', gider_avansi: 'Gider avansı', bilirkisi: 'Bilirkişi', yol: 'Yol', tebligat: 'Tebligat', diger: 'Diğer', iade: 'İade',
 };
 export interface LedgerEntry {
@@ -131,7 +148,9 @@ export interface FeeAgreement {
 
 export interface Invoice {
   id: string;
-  agreement_id: string;
+  agreement_id: string | null; // boşsa serbest tahsilat kalemi
+  client_id: string;
+  description?: string | null;
   due_date: ISODate;
   amount: number;
   paid_on?: ISODate | null;

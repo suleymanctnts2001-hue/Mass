@@ -175,7 +175,15 @@ export function ClientModal({ client, onClose, onCreated }: { client: Client | n
   };
   return (
     <Modal title={client ? 'Müvekkili düzenle' : 'Yeni müvekkil'} onClose={onClose} wide
-      footer={<><button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
+      footer={<>
+        {client && app.me.role === 'ortak' && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={async () => {
+          const open = app.db.cases.filter((c) => c.client_id === client.id).length;
+          if (open) return app.toast(`Müvekkilin ${open} dosyası var. Önce dosyaları silin.`, true);
+          if (!confirm(`"${client.name}" ile vekaletname, avans/masraf ve ücret kayıtları kalıcı olarak silinecek. Emin misiniz?`)) return;
+          const ok = await app.run(async () => { await app.backend.remove('clients', client.id); return true; }, 'Müvekkil silindi');
+          if (ok) { app.go({ page: 'clients' }); onClose(); }
+        }}>Müvekkili sil</button>}
+        <button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
       <div className="row3">
         <Field label="Tür"><select {...bind('type')}><option value="sirket">Şirket</option><option value="kisi">Kişi</option></select></Field>
         <div style={{ gridColumn: 'span 2' }}><Field label={v.type === 'sirket' ? 'Unvan' : 'Ad soyad'}><input {...bind('name')} autoFocus /></Field></div>
@@ -215,7 +223,14 @@ function PoaModal({ clientId, poa, onClose }: { clientId: string; poa: PowerOfAt
   };
   return (
     <Modal title={poa ? 'Vekaletname' : 'Yeni vekaletname'} onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
+      footer={<>
+        {poa && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={async () => {
+          if (!confirm('Vekaletname kaydı silinsin mi?')) return;
+          await app.remove('powers_of_attorney', poa.id, 'Vekaletname silindi');
+          if (poa.storage_path) app.backend.removeFile(poa.storage_path).catch(() => {});
+          onClose();
+        }}>Sil</button>}
+        <button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
       <div className="row2">
         <Field label="Noter"><input {...bind('notary')} placeholder="Bursa 5. Noterliği" /></Field>
         <Field label="Yevmiye no"><input {...bind('journal_no')} /></Field>

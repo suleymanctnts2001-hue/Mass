@@ -2,6 +2,10 @@
   "name": "mass-hukuk",
   "productName": "MASS Hukuk",
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suleymanctnts2001-hue/Mass.git"
+  },
   "description": "MASS Hukuk Büro Yönetim Uygulaması",
   "main": "dist-electron/main.js",
   "author": "MASS Hukuk",

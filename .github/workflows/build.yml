@@ -1,17 +1,25 @@
-# Mac ve Windows kurulum dosyalarını GitHub üzerinde derler.
-# - Her push'ta: test + derleme, kurulum dosyaları "Artifacts" olarak indirilebilir.
-# - "v0.2.0" gibi bir etiket (tag) gönderildiğinde: GitHub Releases'e yüklenir; uygulamalar otomatik güncellenir.
+# Mac ve Windows kurulum dosyalarını GitHub üzerinde derler ve yayınlar.
+# - main dalına her push'ta: test → sürüm numarası 0.2.<çalışma no> → Mac + Windows paketleri → GitHub Releases.
+#   Kurulu uygulamalar açılışta bu sürümü görür, arka planda indirir ve "Yeniden başlat ve güncelle" ile kurar.
+# - Pull request'lerde yalnızca test ve derleme yapılır, yayınlanmaz.
 name: build
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_VERSION: 0.2.${{ github.run_number }}
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
 jobs:
   test:
@@ -24,8 +32,22 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  package:
+  # Taslak sürümü önce tek yerde açarız; iki paketleme işi aynı taslağa yükler (yarış olmaz)
+  draft:
     needs: test
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - run: |
+          gh release create "v$APP_VERSION" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" --title "MASS Hukuk $APP_VERSION" \
+            --notes "Otomatik derleme: ${GITHUB_SHA::7}"
+
+  package:
+    needs: [test, draft]
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -42,8 +64,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: Sürüm numarası
+        shell: bash
+        run: npm version "$APP_VERSION" --no-git-tag-version --allow-same-version
       - run: npm run build
-      # macOS imzalama isteğe bağlı: sertifika secret'ları tanımlıysa kullanılır, yoksa imzasız paketlenir
+      # macOS imzalama isteğe bağlı: sertifika secret'ları tanımlıysa kullanılır, yoksa ad-hoc imzalanır
       - name: macOS imza ayarı
         if: runner.os == 'macOS'
         shell: bash
@@ -57,14 +82,11 @@ jobs:
           if [ -n "$CERT" ]; then
             { echo "CSC_LINK=$CERT"; echo "CSC_KEY_PASSWORD=$CERT_PW"; echo "APPLE_ID=$AID"; echo "APPLE_APP_SPECIFIC_PASSWORD=$APW"; echo "APPLE_TEAM_ID=$TEAM"; } >> "$GITHUB_ENV"
           else
-            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+            { echo "CSC_IDENTITY_AUTO_DISCOVERY=false"; echo "EB_ARGS=-c.mac.identity=- -c.mac.hardenedRuntime=false"; } >> "$GITHUB_ENV"
           fi
-      - name: Paketle (yayınlamadan)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: npx electron-builder --publish never
-      - name: Paketle ve GitHub Releases'e yükle
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        run: npx electron-builder --publish always
+      - name: Paketle
+        shell: bash
+        run: npx electron-builder $EB_ARGS --publish "$([ "$PUBLISH" = true ] && echo always || echo never)"
       - uses: actions/upload-artifact@v4
         with:
           name: kurulum-${{ matrix.os }}
@@ -72,3 +94,13 @@ jobs:
             release/*.dmg
             release/*.exe
           if-no-files-found: ignore
+
+  # İki paket de yüklendiyse taslağı yayınla: kurulu uygulamalar bu andan itibaren güncellemeyi görür
+  publish:
+    needs: package
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - run: gh release edit "v$APP_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest

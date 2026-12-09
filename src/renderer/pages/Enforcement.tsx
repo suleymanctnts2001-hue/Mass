@@ -7,6 +7,7 @@ import { caseLabel } from '../lib/derive';
 import { ENF_LABEL, PHASE_LABEL, SEIZURE_LABEL, type Enforcement as Enf, type Seizure } from '../lib/types';
 import { Empty, Field, Modal, num, useForm } from '../components/ui';
 import { native, printDoc } from '../lib/native';
+import { deleteCase } from './Cases';
 
 const PHASE_TONE: Record<Enf['phase'], string> = { odeme_emri: 'grey', itiraz: 'amber', kesinlesti: 'blue', haciz: 'blue', satis: 'blue', tahsil: 'green', kapandi: 'grey' };
 
@@ -97,7 +98,7 @@ export function Enforcement() {
             <div className="list">
               {seizures.map((s) => (
                 <div key={s.id} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                  <div className="strong">{s.title}</div>
+                  <div className="between"><span className="strong">{s.title}</span>{edit && <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Haciz kaydı silinsin mi?') && app.remove('seizures', s.id, 'Silindi')}>×</button>}</div>
                   <div className="sub mt-s" style={{ fontSize: 14 }}>{fmt(s.date)}{s.detail ? ` · ${s.detail}` : ''}</div>
                 </div>
               ))}
@@ -108,6 +109,13 @@ export function Enforcement() {
                 </div>
               ))}
               {!seizures.length && <div className="sub">Haciz kaydı yok.</div>}
+              {db.collections.filter((c) => c.case_id === sel.case_id).length > 0 && <h3 className="mt" style={{ marginBottom: 0 }}>Tahsilatlar</h3>}
+              {db.collections.filter((c) => c.case_id === sel.case_id).sort((a, b) => b.date.localeCompare(a.date)).map((c) => (
+                <div key={c.id} className="list-row" style={{ padding: '10px 16px' }}>
+                  <span>{fmt(c.date)} · {c.note || 'Tahsilat'}</span>
+                  <span className="flex"><span className="txt-green">{tl(c.amount)}</span>{edit && <button className="btn sm ghost danger" title="Sil" onClick={() => confirm('Tahsilat silinsin mi?') && app.remove('collections', c.id, 'Silindi')}>×</button>}</span>
+                </div>
+              ))}
               {edit && (
                 <div className="row2" style={{ gap: 10 }}>
                   <button className="btn block" onClick={() => setModal('seizure')}>+ Haciz işlemi ekle</button>
@@ -218,7 +226,9 @@ function EditEnforcementModal({ e, onClose }: { e: Enf; onClose(): void }) {
     if (ok) onClose();
   };
   return (
-    <Modal title="Takip bilgileri" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
+    <Modal title="Takip bilgileri" onClose={onClose} wide footer={<>
+      {app.me.role === 'ortak' && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => deleteCase(app, e.case_id, { page: 'enforcement' }).then((ok) => ok && onClose())}>Takibi sil</button>}
+      <button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
       <Field label="Borçlu"><input {...bind('debtor')} /></Field>
       <EnfFields bind={bind} />
     </Modal>

@@ -6,7 +6,7 @@ import { LOCK_ATTEMPTS, LOCK_MINUTES } from './backend';
 import type { AuditEntry, Profile, TableName, Tables } from './types';
 import { ALL_TABLES } from './types';
 
-const KEY = 'mass-demo-db-v1';
+const KEY = 'mass-demo-db-v2';
 const SESSION = 'mass-demo-session';
 const LOCKS = 'mass-demo-locks';
 
@@ -110,7 +110,7 @@ export class DemoBackend implements Backend {
       else if (t === 'fee_agreements') rows = finance ? rows.filter((r) => !r.case_id || vis.has(r.case_id)) : [];
       else if (t === 'invoices') {
         const ag = new Set((out.fee_agreements ?? []).map((a) => a.id));
-        rows = rows.filter((r) => ag.has(r.agreement_id));
+        rows = finance ? rows.filter((r) => !r.agreement_id || ag.has(r.agreement_id)) : [];
       }
       (out as any)[t] = structuredClone(rows);
     }
@@ -163,10 +163,34 @@ export class DemoBackend implements Backend {
     const i = rows.findIndex((r) => r.id === id);
     if (i < 0) return;
     this.checkWrite(table, rows[i]);
+    if ((table === 'cases' || table === 'clients') && this.me?.role !== 'ortak') throw new Error('Silme işlemini yalnızca ortaklar yapabilir.');
+    if (table === 'clients' && this.db.cases.some((c) => c.client_id === id))
+      throw new Error('Müvekkilin dosyaları var. Önce dosyaları silin ya da başka müvekkile taşıyın.');
     const [old] = rows.splice(i, 1);
+    this.cascade(table, id);
     this.audit({ action: 'delete', table_name: table, row_id: id, case_id: this.caseIdOf(table, old), summary: old.title ?? old.name ?? old.description ?? null });
     this.persist();
     this.emit(table);
+  }
+
+  /** Supabase'deki ON DELETE CASCADE / SET NULL kurallarının karşılığı */
+  private cascade(table: TableName, id: string) {
+    const db = this.db as any;
+    const drop = (t: TableName, f: (r: any) => boolean) => { db[t] = db[t].filter((r: any) => !f(r)); };
+    if (table === 'cases') {
+      const docs = this.db.documents.filter((d) => d.case_id === id).map((d) => d.id);
+      drop('document_versions', (v) => docs.includes(v.document_id));
+      for (const t of ['case_access', 'case_events', 'calendar_events', 'documents', 'enforcements', 'collections', 'seizures', 'counsel_fees'] as TableName[]) drop(t, (r) => r.case_id === id);
+      for (const t of ['ledger', 'fee_agreements'] as TableName[]) db[t].forEach((r: any) => { if (r.case_id === id) r.case_id = null; });
+      db.inbox_documents.forEach((r: any) => { if (r.suggested_case_id === id) r.suggested_case_id = null; });
+    }
+    if (table === 'clients') {
+      const ags = this.db.fee_agreements.filter((a) => a.client_id === id).map((a) => a.id);
+      drop('invoices', (r) => r.client_id === id || ags.includes(r.agreement_id));
+      for (const t of ['powers_of_attorney', 'ledger', 'fee_agreements'] as TableName[]) drop(t, (r) => r.client_id === id);
+    }
+    if (table === 'documents') drop('document_versions', (v) => v.document_id === id);
+    if (table === 'fee_agreements') drop('invoices', (r) => r.agreement_id === id);
   }
 
   async logOpen(caseId: string) {
@@ -228,6 +252,24 @@ export class DemoBackend implements Backend {
     this.passwords[id] = password;
     this.audit({ action: 'update', table_name: 'profiles', row_id: id, summary: 'Şifre sıfırlandı' });
     this.persist();
+  }
+
+  async deleteUser(id: string) {
+    this.requireAdmin();
+    if (id === this.me!.id) throw new Error('Kendinizi silemezsiniz.');
+    const n = this.db.cases.filter((c) => c.responsible_id === id).length;
+    if (n) throw new Error(`Kullanıcı ${n} dosyanın sorumlusu. Önce bu dosyaların sorumlusunu değiştirin ya da kullanıcıyı pasif yapın.`);
+    const u = this.db.profiles.find((p) => p.id === id);
+    this.db.profiles = this.db.profiles.filter((p) => p.id !== id);
+    this.db.case_access = this.db.case_access.filter((a) => a.user_id !== id);
+    this.audit({ action: 'delete', table_name: 'profiles', row_id: id, summary: `Kullanıcı silindi: ${u?.username}` });
+    this.persist();
+    this.emit('profiles');
+  }
+
+  async adminUserAccess(userId: string) {
+    this.requireAdmin();
+    return this.db.case_access.filter((a) => a.user_id === userId).map(({ case_id, level }) => ({ case_id, level }));
   }
 
   async adminCaseIndex() {

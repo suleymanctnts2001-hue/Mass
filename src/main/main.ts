@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
-import { autoUpdater } from 'electron-updater';
+import { checkForUpdates, currentStatus, initUpdater, installUpdate, openReleasePage } from './updater';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -70,7 +70,10 @@ ipcMain.handle('save-file', async (_e, name: string, data: Uint8Array) => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
-ipcMain.on('install-update', () => autoUpdater.quitAndInstall());
+ipcMain.on('install-update', () => installUpdate());
+ipcMain.handle('check-updates', () => checkForUpdates());
+ipcMain.handle('update-status', () => currentStatus());
+ipcMain.on('open-release-page', () => openReleasePage());
 
 app.whenReady().then(() => {
   if (process.platform === 'darwin') {
@@ -81,12 +84,7 @@ app.whenReady().then(() => {
 
   createWindow();
 
-  if (app.isPackaged) {
-    autoUpdater.autoDownload = true;
-    autoUpdater.on('update-downloaded', () => win?.webContents.send('update-ready'));
-    autoUpdater.checkForUpdates().catch(() => {});
-    setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 6 * 3600 * 1000);
-  }
+  initUpdater(() => win);
 
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

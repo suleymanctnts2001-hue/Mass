@@ -1,5 +1,8 @@
-import { useMemo, useState } from 'react';
-import { useApp } from '../store';
+import { useEffect, useMemo, useState } from 'react';
+import { addMonths as addMonthsISO, fmt } from '../lib/dates';
+
+const PAGE_SIZE = 15;
+import { useApp, type Route } from '../store';
 import { caseLabel, shortCourt } from '../lib/derive';
 import { matches, tl, initials } from '../lib/format';
 import { STAGES, type Case, type Stage } from '../lib/types';
@@ -14,13 +17,21 @@ export function Cases() {
   const [status, setStatus] = useState<'acik' | 'kapali' | 'all'>('acik');
   const [mine, setMine] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [q, stage, status, mine, from, to]);
 
   const rows = useMemo(() => db.cases
     .filter((c) => stage === 'all' || c.stage === stage)
     .filter((c) => status === 'all' || c.status === status)
     .filter((c) => !mine || c.responsible_id === me.id)
     .filter((c) => matches([c.esas_no, c.court, c.opposing_party, c.case_type, clients.get(c.client_id)?.name], q))
-    .sort((a, b) => b.esas_no.localeCompare(a.esas_no)), [db.cases, stage, status, mine, q, clients, me.id]);
+    .filter((c) => { const d = (c.created_at ?? '').slice(0, 10); return (!from || d >= from) && (!to || d <= to); })
+    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || b.esas_no.localeCompare(a.esas_no)), [db.cases, stage, status, mine, q, clients, me.id, from, to]);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const cur = Math.min(page, pages);
+  const pageRows = rows.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
 
   const nextDeadline = (cid: string) => db.calendar_events.filter((e) => e.case_id === cid && !e.done && e.date >= today && e.kind === 'sure').sort((a, b) => a.date.localeCompare(b.date))[0];
 
@@ -41,14 +52,29 @@ export function Cases() {
           <button className="btn primary" onClick={() => setCreating(true)}>+ Yeni dosya</button>
         </div>
       </div>
+      <div className="flex mb" style={{ marginTop: -8 }}>
+        <span className="sub">Açılış tarihi:</span>
+        <input type="date" className="inp" style={{ width: 170, padding: '6px 10px' }} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Başlangıç" />
+        <span className="sub">–</span>
+        <input type="date" className="inp" style={{ width: 170, padding: '6px 10px' }} value={to} onChange={(e) => setTo(e.target.value)} aria-label="Bitiş" />
+        {[['Bu ay', 0], ['Son 3 ay', 3], ['Bu yıl', 12]].map(([l, n]) => (
+          <button key={l as string} className="chip" style={{ padding: '5px 12px' }} onClick={() => {
+            const t = today; setTo('');
+            setFrom(n === 0 ? t.slice(0, 8) + '01' : n === 12 ? t.slice(0, 5) + '01-01' : addMonthsISO(t, -3));
+          }}>{l}</button>
+        ))}
+        {(from || to) && <button className="link" onClick={() => { setFrom(''); setTo(''); }}>Temizle</button>}
+        <span className="sub" style={{ marginLeft: 'auto' }}>{rows.length} dosya</span>
+      </div>
       <div className="card" style={{ overflow: 'hidden' }}>
         <table className="t">
-          <thead><tr><th>Dosya</th><th>Müvekkil</th><th>Karşı taraf</th><th>Tür</th><th>Aşama</th><th>Sıradaki süre</th><th className="r">Değer</th><th>Sorumlu</th></tr></thead>
+          <thead><tr><th>Açılış</th><th>Dosya</th><th>Müvekkil</th><th>Karşı taraf</th><th>Tür</th><th>Aşama</th><th>Sıradaki süre</th><th className="r">Değer</th><th>Sorumlu</th></tr></thead>
           <tbody>
-            {rows.map((c) => {
+            {pageRows.map((c) => {
               const nd = nextDeadline(c.id);
               return (
                 <tr key={c.id} className="click" onClick={() => go({ page: 'case', id: c.id })}>
+                  <td className="nowrap sub">{fmt(c.created_at?.slice(0, 10))}</td>
                   <td><div className="strong">{shortCourt(c.court)}</div><div className="sub">{c.esas_no} E.</div></td>
                   <td>{clients.get(c.client_id)?.name}<div className="sub">{c.client_role}</div></td>
                   <td>{c.opposing_party}</td>
@@ -63,10 +89,41 @@ export function Cases() {
           </tbody>
         </table>
         {!rows.length && <Empty>Dosya bulunamadı.</Empty>}
+        {pages > 1 && (
+          <div className="between" style={{ padding: '12px 16px', borderTop: '1px solid var(--line)' }}>
+            <span className="sub">{(cur - 1) * PAGE_SIZE + 1}–{Math.min(cur * PAGE_SIZE, rows.length)} / {rows.length}</span>
+            <div className="flex">
+              <button className="btn sm" disabled={cur === 1} onClick={() => setPage(cur - 1)}>‹ Önceki</button>
+              {Array.from({ length: pages }, (_, i) => i + 1).filter((n) => n === 1 || n === pages || Math.abs(n - cur) <= 2).map((n, i, arr) => (
+                <span key={n} className="flex">
+                  {i > 0 && n - arr[i - 1] > 1 && <span className="sub">…</span>}
+                  <button className={`btn sm ${n === cur ? 'primary' : ''}`} onClick={() => setPage(n)}>{n}</button>
+                </span>
+              ))}
+              <button className="btn sm" disabled={cur === pages} onClick={() => setPage(cur + 1)}>Sonraki ›</button>
+            </div>
+          </div>
+        )}
       </div>
       {creating && <NewCaseModal onClose={() => setCreating(false)} />}
     </>
   );
+}
+
+/** Dosyayı ve bağlı tüm kayıtlarını (geçmiş, süreler, belgeler, icra) siler. Masraf kayıtları müvekkilde kalır. */
+export async function deleteCase(app: ReturnType<typeof useApp>, caseId: string, after: Route = { page: 'cases' }): Promise<boolean> {
+  const c = app.cases.get(caseId);
+  if (!c) return false;
+  const answer = prompt(`"${caseLabel(c)}" dosyası; geçmişi, süreleri, belgeleri ve icra kayıtlarıyla birlikte kalıcı olarak silinecek.\nOnaylamak için esas numarasını yazın: ${c.esas_no}`);
+  if (answer?.trim() !== c.esas_no) { if (answer !== null) app.toast('Esas no eşleşmedi, silinmedi.', true); return false; }
+  const paths = app.db.document_versions.filter((v) => v.case_id === caseId).map((v) => v.storage_path);
+  const ok = await app.run(async () => {
+    await app.backend.remove('cases', caseId);
+    for (const p of paths) await app.backend.removeFile(p).catch(() => {});
+    return true;
+  }, 'Dosya silindi');
+  if (ok) app.go(after);
+  return !!ok;
 }
 
 export function NewCaseModal({ onClose, existing, clientId }: { onClose(): void; existing?: Case; clientId?: string }) {
@@ -105,7 +162,9 @@ export function NewCaseModal({ onClose, existing, clientId }: { onClose(): void;
 
   return (
     <Modal title={existing ? 'Dosya bilgileri' : 'Yeni dosya'} onClose={onClose} wide
-      footer={<><button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>{existing ? 'Kaydet' : 'Dosyayı aç'}</button></>}>
+      footer={<>
+        {existing && me.role === 'ortak' && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => deleteCase(app, existing.id).then((ok) => ok && onClose())}>Dosyayı sil</button>}
+        <button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>{existing ? 'Kaydet' : 'Dosyayı aç'}</button></>}>
       <div className="row2">
         <Field label="Müvekkil">
           <div className="flex">

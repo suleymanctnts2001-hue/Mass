@@ -24,7 +24,7 @@ Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
 | Masraf ve tahsilat | Avans/harç/gider avansı/bilirkişi/yol hareketleri, otomatik bakiye, masraf dökümü PDF; aylık / yüzdelik / taksitli / sabit ücret sözleşmeleri, taksit takibi; serbest meslek makbuzu kaydı (KDV ve stopaj dökümü); tahsilat |
 | Belgeler | UYAP PDF/UDF sürükle-bırak → mahkeme ve esas no okunur, dosya önerilir → onayla; dilekçe şablonları (.docx, `{muvekkil}` gibi alanlar dosyadan dolar, Word'de açılır, dosyaya sürüm olarak kaydedilir) |
 | İcra takibi | İlamlı/ilamsız/kambiyo takipler; kapak hesabı (dönemsel yasal / ticari avans / sözleşmesel faiz, masraflar dosya kayıtlarından, tahsilatlar önce masraf ve faize mahsup), PDF; haciz işlemleri ve satış talebi süresi (İİK 106, 1 yıl) hatırlatması |
-| Raporlar | Yaklaşan süreler, avukat başına iş yükü, açık dosyalar, tahsil edilmemiş alacaklar, müvekkil bazında gelir; CSV/PDF |
+| Raporlar | Yaklaşan süreler, açık dosyalar, tahsil edilmemiş alacaklar, müvekkil bazında gelir; CSV/PDF |
 | İşlem kaydı | Kim hangi dosyayı açtı / neyi ekledi-değiştirdi-sildi / ne dışa aktardı (yalnızca ortaklar görür, değiştirilemez) |
 | Ayarlar | Hesabım (şifre), kullanıcılar ve roller, dosya yetkileri (yönetici), tatil tablosu, süre türleri, faiz oranları, yedek alma |
 
@@ -36,7 +36,10 @@ Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
 - Belge sürümleri, şablondan üretilen dilekçenin dosyaya otomatik kaydı
 - Takip açılınca ödeme emri tebliğ kontrolü hatırlatması
 - Tam veri yedeği (JSON) ve rapor CSV dışa aktarımı — işlem kaydına yazılır
-- Otomatik güncelleme (GitHub Releases üzerinden)
+- Otomatik güncelleme: uygulama açılışta (ve 4 saatte bir) GitHub Releases'teki yeni sürümü denetler, arka planda indirir; kenar çubuğunda "Yeniden başlat ve güncelle" çıkar. Ayarlar → Hesap'ta "Güncellemeleri denetle" düğmesi vardır.
+- Kullanıcılar ve yetkiler (yönetici): kullanıcı ekle / düzenle / sil, rol ve şifre değiştir, kişiye göre ya da dosyaya göre "Düzenler / Yalnızca görür / Göremez" yetkisi
+- Silme: müvekkil (dosyası yoksa), dosya (esas no yazılarak onaylanır, yalnızca ortak), belge, masraf, tahsilat, takvim kaydı, icra takibi, haciz, vekaletname
+- Tahsilat kalemi, masraf türü ve takvim türü listeden seçilebilir ya da elle yazılabilir; dosyalar 15'erli sayfalanır ve açılış tarihine göre süzülür
 
 ## Kurulum (gerçek kullanım)
 
@@ -51,7 +54,7 @@ Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
    npx supabase secrets set LOGIN_DOMAIN=mass-hukuk.local
    npx supabase functions deploy admin-users
    ```
-5. İlk yönetici: `supabase/bootstrap_admin.sql` içindeki adımları izleyin. Diğer kullanıcıları uygulamadan (Ayarlar → Kullanıcılar) ekleyin.
+5. İlk yönetici: `supabase/bootstrap_admin.sql` içindeki adımları izleyin. Diğer kullanıcıları uygulamadan (Kullanıcılar ve yetkiler) ekleyin.
 6. Ayarlar → Faiz oranları'na TCMB **ticari avans faizi** dönemlerini girin; Ayarlar → Tatiller'de gelecek yılın bayram tarihlerini kontrol edin.
 
 ### 2. Yerel çalıştırma
@@ -61,9 +64,9 @@ Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
 1. Bu klasörü bir GitHub deposuna gönderin.
 2. Depo → Settings → Secrets and variables → Actions: `SUPABASE_URL`, `SUPABASE_ANON_KEY` ekleyin.
 3. `main`'e her gönderimde test + derleme çalışır; `.dmg` ve `.exe` dosyaları ilgili çalıştırmanın **Artifacts** bölümünden indirilir.
-4. Sürüm yayınlamak: `package.json`'da sürümü artırın, `git tag v0.2.0 && git push --tags`. Dosyalar GitHub Releases'e yüklenir; kurulu uygulamalar güncellemeyi kendisi indirir ("Güncellemeyi kur" düğmesi). Otomatik güncellemenin özel depoda çalışması için depo herkese açık olmalı veya bir okuma token'ı gerekir.
+4. Sürüm yayınlamak: `main` dalına her push'ta GitHub Actions sürümü `0.2.<çalışma no>` yapar, Mac ve Windows paketlerini derler ve GitHub Releases'e yayınlar. Kurulu uygulamalar açılışta yeni sürümü görür, indirir ve tek tıkla kurar; her seferinde baştan kurmak gerekmez. Otomatik güncelleme için depo herkese açık olmalıdır (özel depoda uygulamaya okuma token'ı gerekir). Mac'te otomatik güncelleme için uygulama **Uygulamalar (Applications)** klasöründe olmalıdır.
 
-**macOS imzalama:** İmzasız `.dmg` ilk açılışta Gatekeeper uyarısı verir (Sağ tık → Aç, ya da Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de aç"). Sorunsuz dağıtım ve Mac'te otomatik güncelleme için Apple Developer hesabı (yıllık 99 $) ve `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` secret'ları gerekir. Windows'ta imzasız kurulum SmartScreen uyarısı verir ("Ek bilgi → Yine de çalıştır").
+**macOS imzalama:** İmzasız `.dmg` ilk açılışta Gatekeeper uyarısı verir (Sağ tık → Aç, ya da Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de aç"). Uyarısız dağıtım için Apple Developer hesabı (yıllık 99 $) ve `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` secret'ları gerekir. Windows'ta imzasız kurulum SmartScreen uyarısı verir ("Ek bilgi → Yine de çalıştır").
 
 ## Güvenlik ve KVKK
 - Her tabloda RLS açık. Dosya ve bağlı tüm kayıtlar (geçmiş, belgeler, süreler, masraflar, icra) yalnızca `case_access` tablosunda yetkisi olan kullanıcıya döner; yazma için "düzenler" yetkisi gerekir. Belge dosyaları da (Storage) aynı kuralla korunur. Uygulama kurcalansa bile anon anahtarla başka dosyanın verisi okunamaz.

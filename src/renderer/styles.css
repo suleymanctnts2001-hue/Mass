@@ -153,6 +153,7 @@ table.t tfoot td { font-weight: 700; background: #faf9f6; border-top: 1px solid 
 .ev.sure { background: var(--rust-pill); color: var(--rust-ink); }
 .ev.durusma { background: #dde5f3; color: #1f4787; }
 .ev.hatirlatma { background: var(--amber-bg); color: var(--amber-ink); }
+.ev.ozel { background: #ece6f5; color: #553a86; }
 .ev.done { opacity: .45; text-decoration: line-through; }
 .hname { font-size: 10.5px; color: var(--rust); }
 .legend { display: flex; gap: 18px; align-items: center; color: var(--navy-ink); font-size: 15px; }
@@ -223,3 +224,8 @@ label.chk input { width: 18px; height: 18px; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .mt { margin-top: 16px; } .mb { margin-bottom: 16px; } .mt-s { margin-top: 8px; }
 .serif { font-family: var(--serif); }
+
+/* Güncelleme kutusu (kenar çubuğu) */
+.update-box { margin: 12px 16px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,.08); font-size: 12.5px; display: grid; gap: 8px; }
+.update-box .bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
+.update-box .bar i { display: block; height: 100%; background: #c8794a; transition: width .3s; }

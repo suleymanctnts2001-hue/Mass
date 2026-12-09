@@ -31,6 +31,9 @@ export interface Backend {
   createUser(u: NewUser): Promise<void>;
   updateUser(id: string, patch: Partial<Pick<Profile, 'full_name' | 'role' | 'is_admin' | 'active'>>): Promise<void>;
   resetPassword(id: string, password: string): Promise<void>;
+  /** Kullanıcıyı siler (dosya sorumlusuysa reddedilir). */
+  deleteUser(id: string): Promise<void>;
+  adminUserAccess(userId: string): Promise<{ case_id: string; level: 'edit' | 'view' }[]>;
   /** Yönetici tüm dosyaların künyesini görür (yetki dağıtmak için); içerik görmez. */
   adminCaseIndex(): Promise<{ id: string; court: string; esas_no: string; responsible_id: string; client_name: string }[]>;
   adminCaseAccess(caseId: string): Promise<{ user_id: string; level: 'edit' | 'view' }[]>;

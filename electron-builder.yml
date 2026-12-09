@@ -18,8 +18,10 @@ mac:
       arch: [arm64, x64]
   # İmzalı/notarize dağıtım için Apple Developer sertifikası gerekir (README > macOS imzalama)
   hardenedRuntime: true
+  artifactName: MASS-Hukuk-${version}-mac-${arch}.${ext}
   gatekeeperAssess: false
 win:
+  artifactName: MASS-Hukuk-Setup-${version}.${ext}
   target:
     - target: nsis
       arch: [x64]
@@ -28,6 +30,9 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
   shortcutName: MASS Hukuk
+# Güncellemeler GitHub Releases'ten dağıtılır (depo herkese açık olduğundan uygulamaya token gerekmez)
 publish:
   provider: github
-  releaseType: release
+  owner: suleymanctnts2001-hue
+  repo: Mass
+  releaseType: draft

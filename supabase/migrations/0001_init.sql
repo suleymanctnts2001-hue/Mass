@@ -98,7 +98,7 @@ create table public.clients (
   name text not null,
   tckn text, vkn text, tax_office text, city text, phone text, email text, address text,
   contact_person text, contact_title text, notes text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -107,7 +107,7 @@ create table public.powers_of_attorney (
   client_id uuid not null references clients(id) on delete cascade,
   notary text not null, date date not null, journal_no text, scope text not null default '',
   expires_on date, storage_path text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -127,7 +127,7 @@ create table public.cases (
   status text not null default 'acik' check (status in ('acik','kapali')),
   responsible_id uuid not null references profiles(id),
   current_step text, notes text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 create index on public.cases (esas_no);
@@ -169,21 +169,21 @@ create table public.case_events (
   date date not null,
   kind text not null check (kind in ('tebligat','dilekce','durusma','karar','masraf','belge','not','diger')),
   title text not null, detail text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
 create table public.calendar_events (
   id uuid primary key default gen_random_uuid(),
   case_id uuid references cases(id) on delete cascade,
-  kind text not null check (kind in ('sure','durusma','hatirlatma')),
+  kind text not null, -- 'sure' | 'durusma' | 'hatirlatma' ya da kullanıcının yazdığı tür
   title text not null,
   date date not null, time text, place text,
   done boolean not null default false,
   remind_days int not null default 3,
-  assignee_id uuid references profiles(id),
+  assignee_id uuid references profiles(id) on delete set null,
   calc_detail text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 create index on public.calendar_events (date);
@@ -191,32 +191,34 @@ create index on public.calendar_events (date);
 -- ───────────────────────── Masraf ve tahsilat ─────────────────────────
 create table public.ledger (
   id uuid primary key default gen_random_uuid(),
-  client_id uuid not null references clients(id),
+  client_id uuid not null references clients(id) on delete cascade,
   case_id uuid references cases(id) on delete set null,
   date date not null,
-  kind text not null check (kind in ('avans','harc','gider_avansi','bilirkisi','yol','tebligat','diger','iade')),
+  kind text not null, -- 'avans' ve 'iade' bakiyeyi etkiler; diğerleri (kullanıcının yazdığı türler dahil) masraftır
   description text not null default '',
   amount numeric(16,2) not null check (amount >= 0),
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
 create table public.fee_agreements (
   id uuid primary key default gen_random_uuid(),
-  client_id uuid not null references clients(id),
+  client_id uuid not null references clients(id) on delete cascade,
   case_id uuid references cases(id) on delete set null,
   type text not null check (type in ('aylik','yuzde','taksitli','sabit')),
   title text not null, amount numeric(16,2) not null default 0, percent numeric(6,2), installments int,
   start_date date not null, notes text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
 create table public.invoices (
   id uuid primary key default gen_random_uuid(),
-  agreement_id uuid not null references fee_agreements(id) on delete cascade,
+  agreement_id uuid references fee_agreements(id) on delete cascade, -- boşsa serbest tahsilat kalemi
+  client_id uuid not null references clients(id) on delete cascade,
+  description text,
   due_date date not null, amount numeric(16,2) not null, paid_on date, receipt_no text, note text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -224,7 +226,7 @@ create table public.counsel_fees (
   id uuid primary key default gen_random_uuid(),
   case_id uuid not null references cases(id) on delete cascade,
   amount numeric(16,2) not null, awarded_on date not null, collected numeric(16,2) not null default 0, note text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -233,7 +235,7 @@ create table public.documents (
   id uuid primary key default gen_random_uuid(),
   case_id uuid not null references cases(id) on delete cascade,
   name text not null, current_version int not null default 1,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -242,7 +244,7 @@ create table public.document_versions (
   document_id uuid not null references documents(id) on delete cascade,
   case_id uuid not null references cases(id) on delete cascade,
   version int not null, storage_path text not null, size bigint not null default 0, note text,
-  uploaded_by uuid references profiles(id) default auth.uid(),
+  uploaded_by uuid references profiles(id) on delete set null default auth.uid(),
   uploaded_at timestamptz not null default now(),
   unique (document_id, version)
 );
@@ -251,14 +253,14 @@ create table public.inbox_documents (
   id uuid primary key default gen_random_uuid(),
   file_name text not null, storage_path text not null, size bigint not null default 0,
   parsed_court text, parsed_esas text, suggested_case_id uuid references cases(id) on delete set null,
-  uploaded_by uuid references profiles(id) default auth.uid(),
+  uploaded_by uuid references profiles(id) on delete set null default auth.uid(),
   uploaded_at timestamptz not null default now()
 );
 
 create table public.templates (
   id uuid primary key default gen_random_uuid(),
   name text not null, version int not null default 1, storage_path text not null,
-  updated_by uuid references profiles(id) default auth.uid(),
+  updated_by uuid references profiles(id) on delete set null default auth.uid(),
   updated_at timestamptz not null default now()
 );
 
@@ -276,7 +278,7 @@ create table public.enforcements (
   fixed_rate numeric(6,2),
   counsel_fee numeric(16,2) not null default 0,
   phase text not null default 'odeme_emri' check (phase in ('odeme_emri','itiraz','kesinlesti','haciz','satis','tahsil','kapandi')),
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -284,7 +286,7 @@ create table public.collections (
   id uuid primary key default gen_random_uuid(),
   case_id uuid not null references cases(id) on delete cascade,
   date date not null, amount numeric(16,2) not null, note text,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -293,7 +295,7 @@ create table public.seizures (
   case_id uuid not null references cases(id) on delete cascade,
   kind text not null check (kind in ('banka','arac','tasinmaz','maas','menkul','diger')),
   date date not null, title text not null, detail text, sale_deadline date,
-  created_by uuid references profiles(id) default auth.uid(),
+  created_by uuid references profiles(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now()
 );
 
@@ -317,7 +319,7 @@ create table public.interest_rates (
 create table public.audit_log (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
-  user_id uuid references profiles(id),
+  user_id uuid, -- kullanıcı silinse de kayıt korunur
   action text not null check (action in ('open','insert','update','delete','login','export')),
   table_name text not null,
   row_id text, case_id uuid, summary text,
@@ -421,9 +423,9 @@ create policy fee_write on public.fee_agreements for all using (public.is_financ
   with check (public.is_finance() and (case_id is null or public.can_edit_case(case_id)));
 
 alter table public.invoices enable row level security;
-create policy inv_read on public.invoices for select using (exists (select 1 from fee_agreements f where f.id = agreement_id));
-create policy inv_write on public.invoices for all using (public.is_finance() and exists (select 1 from fee_agreements f where f.id = agreement_id))
-  with check (public.is_finance() and exists (select 1 from fee_agreements f where f.id = agreement_id));
+create policy inv_read on public.invoices for select using (public.is_finance() and (agreement_id is null or exists (select 1 from fee_agreements f where f.id = agreement_id)));
+create policy inv_write on public.invoices for all using (public.is_finance() and (agreement_id is null or exists (select 1 from fee_agreements f where f.id = agreement_id)))
+  with check (public.is_finance() and (agreement_id is null or exists (select 1 from fee_agreements f where f.id = agreement_id)));
 
 alter table public.audit_log enable row level security;
 create policy audit_read on public.audit_log for select using (public.is_ortak());
@@ -455,6 +457,14 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'yetkisiz'; end if;
   return query select a.user_id, a.level from case_access a where a.case_id = p_case;
+end $$;
+
+create or replace function public.admin_user_access(p_user uuid)
+returns table (case_id uuid, level text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'yetkisiz'; end if;
+  return query select a.case_id, a.level from case_access a where a.user_id = p_user;
 end $$;
 
 create or replace function public.admin_update_user(p_id uuid, p_full_name text, p_role text, p_is_admin boolean, p_active boolean) returns void

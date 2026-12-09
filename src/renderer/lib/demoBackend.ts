@@ -4,11 +4,12 @@ import { buildDemoDB, DEMO_PASSWORD, type DB } from './demoData';
 import type { Backend, LoginResult, NewUser } from './backend';
 import { LOCK_ATTEMPTS, LOCK_MINUTES } from './backend';
 import type { AuditEntry, Profile, TableName, Tables } from './types';
-import { ALL_TABLES } from './types';
+import { ALL_TABLES, type TrashEntry } from './types';
 
 const KEY = 'mass-demo-db-v2';
 const SESSION = 'mass-demo-session';
 const LOCKS = 'mass-demo-locks';
+const TRASH = 'mass-demo-trash';
 
 const CASE_CHILD: Partial<Record<TableName, true>> = {
   case_events: true, calendar_events: true, documents: true, enforcements: true, collections: true, seizures: true, counsel_fees: true,
@@ -166,8 +167,19 @@ export class DemoBackend implements Backend {
     if ((table === 'cases' || table === 'clients') && this.me?.role !== 'ortak') throw new Error('Silme işlemini yalnızca ortaklar yapabilir.');
     if (table === 'clients' && this.db.cases.some((c) => c.client_id === id))
       throw new Error('Müvekkilin dosyaları var. Önce dosyaları silin ya da başka müvekkile taşıyın.');
+    const before = JSON.parse(JSON.stringify(this.db));
     const [old] = rows.splice(i, 1);
     this.cascade(table, id);
+    // Çöp kutusu: bu silmede kaybolan bütün satırlar (zincirleme silinenler dahil)
+    const lost: Record<string, any[]> = {};
+    let count = 0;
+    for (const t of ALL_TABLES) {
+      const now = new Set((this.db[t] as any[]).map((r) => JSON.stringify(r)));
+      const gone = (before[t] as any[]).filter((r) => !now.has(JSON.stringify(r)));
+      if (gone.length) { lost[t] = gone; count += gone.length; }
+    }
+    this.trash.unshift({ tx: Date.now(), at: new Date().toISOString(), user_id: this.me!.id, table_name: table, summary: old.title ?? old.name ?? old.description ?? old.esas_no ?? null, case_id: this.caseIdOf(table, old), row_count: count, restored_at: null, rows: lost });
+    localStorage.setItem(TRASH, JSON.stringify(this.trash));
     this.audit({ action: 'delete', table_name: table, row_id: id, case_id: this.caseIdOf(table, old), summary: old.title ?? old.name ?? old.description ?? null });
     this.persist();
     this.emit(table);
@@ -265,6 +277,54 @@ export class DemoBackend implements Backend {
     this.audit({ action: 'delete', table_name: 'profiles', row_id: id, summary: `Kullanıcı silindi: ${u?.username}` });
     this.persist();
     this.emit('profiles');
+  }
+
+  private trash: (TrashEntry & { rows: Record<string, any[]> })[] = JSON.parse(localStorage.getItem(TRASH) || '[]');
+
+  async trashList(): Promise<TrashEntry[]> {
+    if (this.me?.role !== 'ortak') throw new Error('Çöp kutusunu yalnızca ortaklar görebilir');
+    return this.trash.map(({ rows: _r, ...e }) => e);
+  }
+
+  async restoreDeleted(tx: number) {
+    if (this.me?.role !== 'ortak') throw new Error('Geri yüklemeyi yalnızca ortaklar yapabilir');
+    const e = this.trash.find((x) => x.tx === tx);
+    if (!e) throw new Error('Kayıt bulunamadı');
+    let n = 0;
+    for (const [t, rows] of Object.entries(e.rows)) {
+      const cur = (this.db as any)[t] as any[];
+      for (const r of rows) {
+        const j = cur.findIndex((x) => x.id === r.id);
+        if (j < 0) { cur.push(r); n++; }
+        else if (t === 'ledger' || t === 'fee_agreements' || t === 'inbox_documents') cur[j] = { ...cur[j], ...r };
+      }
+      this.emit(t as TableName);
+    }
+    e.restored_at = new Date().toISOString();
+    localStorage.setItem(TRASH, JSON.stringify(this.trash));
+    this.persist();
+    return n;
+  }
+
+  async backupSnapshot() {
+    this.requireAdmin();
+    return { format: 'mass-hukuk-yedek' as const, version: 1, taken_at: new Date().toISOString(), tables: JSON.parse(JSON.stringify(this.db)) };
+  }
+
+  async restoreSnapshot(tables: Record<string, any[]>) {
+    this.requireAdmin();
+    const report: Record<string, { eklenen: number; zaten_var_veya_atlanan: number }> = {};
+    for (const t of ALL_TABLES) {
+      if (t === 'profiles') continue;
+      const cur = (this.db as any)[t] as any[];
+      const ids = new Set(cur.map((r) => r.id));
+      let a = 0, k = 0;
+      for (const r of tables[t] ?? []) { if (ids.has(r.id)) k++; else { cur.push(r); a++; } }
+      report[t] = { eklenen: a, zaten_var_veya_atlanan: k };
+      this.emit(t);
+    }
+    this.persist();
+    return report;
   }
 
   async adminUserAccess(userId: string) {

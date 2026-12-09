@@ -76,7 +76,6 @@ export function Documents() {
     const { version } = await uploadToCase(app, caseId, d.file_name, data, 'UYAP evrakı');
     await app.backend.insert('case_events', { case_id: caseId, date: app.today, kind: 'belge', title: `Belge eklendi · ${d.file_name}`, detail: `UYAP evrakı eşleştirildi${version > 1 ? ` · sürüm ${version}` : ''}` });
     await app.backend.remove('inbox_documents', d.id);
-    await app.backend.removeFile(d.storage_path).catch(() => {});
   }, 'Belge dosyaya eklendi');
 
   return (

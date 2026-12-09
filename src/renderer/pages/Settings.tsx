@@ -4,7 +4,8 @@ import { ROLE_LABEL } from '../lib/types';
 import { fixedHolidays, unitLabel, type DeadlineType } from '../lib/deadlines';
 import { fmt, dayName } from '../lib/dates';
 import { Empty, Field, Modal, num, useForm } from '../components/ui';
-import { native, type UpdateStatus } from '../lib/native';
+import { native, type BackupStatus, type UpdateStatus } from '../lib/native';
+import { restoreFromBackup, runBackup } from '../lib/backupService';
 
 type Tab = 'account' | 'holidays' | 'types' | 'rates' | 'backup';
 
@@ -13,7 +14,7 @@ export function Settings() {
   const [tab, setTab] = useState<Tab>('account');
   const tabs: [Tab, string, boolean][] = [
     ['account', 'Hesabım', true],
-    ['holidays', 'Tatiller', true], ['types', 'Süre türleri', true], ['rates', 'Faiz oranları', true], ['backup', 'Yedek', me.role === 'ortak'],
+    ['holidays', 'Tatiller', true], ['types', 'Süre türleri', true], ['rates', 'Faiz oranları', true], ['backup', 'Yedek ve veri güvenliği', me.is_admin],
   ];
   return (
     <>
@@ -177,22 +178,73 @@ function Rates() {
 
 function Backup() {
   const app = useApp();
-  const exportAll = async () => {
-    const data = await app.backend.loadAll();
-    const json = JSON.stringify({ exported_at: new Date().toISOString(), by: app.me.username, data }, null, 1);
-    await native.saveFile(`mass-hukuk-yedek-${app.today}.json`, new TextEncoder().encode(json));
-    app.backend.logExport('Tam veri yedeği alındı').catch(() => {});
+  const [st, setSt] = useState<BackupStatus | null | undefined>(undefined);
+  const [busy, setBusy] = useState('');
+  const refresh = () => native.backupStatus().then(setSt);
+  useEffect(() => { refresh(); }, []);
+
+  const now = async () => {
+    setBusy('Başlıyor…');
+    try {
+      const r = await runBackup(app.backend, setBusy);
+      app.toast(`Yedek alındı ve doğrulandı (${(r.bytes / 1024).toFixed(0)} KB, ${r.newFiles} yeni belge)` + (r.failedFiles.length ? ` · ${r.failedFiles.length} belge alınamadı` : ''), r.failedFiles.length > 0);
+    } catch (e: any) { app.toast('Yedek alınamadı: ' + e.message, true); }
+    setBusy(''); refresh();
   };
+  const download = async () => {
+    const snap = await app.backend.backupSnapshot();
+    await native.saveFile(`mass-hukuk-yedek-${app.today}.json`, new TextEncoder().encode(JSON.stringify(snap)));
+    app.backend.logExport('Tam veri yedeği indirildi').catch(() => {});
+  };
+  const restore = async () => {
+    const json = await native.backupPick();
+    if (!json) return;
+    if (!confirm('Yedekteki kayıtlardan sunucuda OLMAYANLAR geri eklenecek. Mevcut kayıtların hiçbiri değiştirilmez veya silinmez. Devam edilsin mi?')) return;
+    setBusy('Geri yükleniyor…');
+    try {
+      const { report, files } = await restoreFromBackup(app.backend, json);
+      const added = Object.values(report).reduce((s, r) => s + r.eklenen, 0);
+      app.toast(`Geri yükleme tamam: ${added} kayıt, ${files} belge dosyası eklendi.`);
+    } catch (e: any) { app.toast('Geri yüklenemedi: ' + e.message, true); }
+    setBusy('');
+  };
+
+  if (!app.me.is_admin) return <Empty>Yedekleme ayarlarını yönetici görür.</Empty>;
+  const age = st?.lastAt ? (Date.now() - new Date(st.lastAt).getTime()) / 3600000 : null;
   return (
-    <div style={{ maxWidth: 640 }}>
-      <p>Sunucu tarafında Supabase otomatik günlük yedek alır (Pro planda 7 gün geriye; Point-in-Time Recovery eklentisiyle dakika bazında). Buradan ek olarak, size açık tüm kayıtların bir kopyasını bilgisayarınıza alabilirsiniz.</p>
-      <div className="alert amber mb">Yedek dosyası kişisel veri içerir (KVKK). Şifreli bir diskte saklayın, e-postayla göndermeyin. Bu işlem işlem kaydına yazılır.</div>
-      <button className="btn primary" onClick={exportAll}>Yedeği indir (JSON)</button>
-      {app.backend.mode === 'demo' && (
-        <div className="mt">
-          <button className="btn danger" onClick={() => { if (confirm('Demo verisi sıfırlansın mı?')) { (app.backend as any).reset(); location.reload(); } }}>Demo verisini sıfırla</button>
+    <div style={{ maxWidth: 720 }}>
+      <h3>Veriler nasıl korunuyor?</h3>
+      <ul className="mb" style={{ lineHeight: 1.7, paddingLeft: 18 }}>
+        <li>Bütün veriler sunucuda (Supabase, AB) tutulur; bilgisayarlarda veri saklanmaz, bilgisayar bozulsa da veri kaybolmaz.</li>
+        <li>Silinen her kayıt <b>Çöp kutusu</b>na düşer ve ortaklar tarafından geri yüklenebilir. Belge dosyaları sunucudan hiç silinmez.</li>
+        <li>Her değişikliğin eski ve yeni hâli işlem kaydında saklanır; işlem kaydı kimse tarafından silinemez.</li>
+        <li>Toplu silme / sıfırlama veritabanı seviyesinde kapalıdır.</li>
+        <li>Bu bilgisayar (yönetici) her gün otomatik tam yedek alır: tüm veriler + tüm belge dosyaları. Yedek diske yazıldıktan sonra geri okunup doğrulanır; doğrulanmayan yedek kullanılmaz, eski yedekler silinmez.</li>
+      </ul>
+
+      {st === null ? (
+        <div className="alert amber mb">Otomatik yedek masaüstü uygulamasında çalışır. Buradan elle yedek indirebilirsiniz.</div>
+      ) : st && (
+        <div className="card pad mb">
+          <div className="kv">
+            <div><div className="k">Son yedek</div><div className={`v strong ${age === null || age > 48 ? 'txt-red' : ''}`}>{st.lastAt ? new Date(st.lastAt).toLocaleString('tr-TR') : 'Henüz yok'}</div></div>
+            <div><div className="k">Saklanan yedek</div><div className="v">{st.count} adet (son 30 gün + her ayın ilk yedeği)</div></div>
+            <div style={{ gridColumn: '1 / -1' }}><div className="k">Yedek klasörü</div><div className="v" style={{ wordBreak: 'break-all' }}>{st.dir}</div></div>
+          </div>
+          <div className="flex mt" style={{ flexWrap: 'wrap' }}>
+            <button className="btn primary" disabled={!!busy} onClick={now}>{busy || 'Şimdi yedek al'}</button>
+            <button className="btn" onClick={() => native.backupOpenDir()}>Klasörü aç</button>
+            <button className="btn" onClick={async () => { if (await native.backupChooseDir()) { refresh(); app.toast('Yedek klasörü değişti; bir sonraki yedek oraya alınacak.'); } }}>Klasörü değiştir</button>
+          </div>
+          <div className="sub mt">Öneri: klasörü OneDrive, iCloud Drive veya Google Drive içinde seçin; böylece yedeğin bir kopyası bilgisayar dışında da olur.</div>
         </div>
       )}
+
+      <div className="flex mb" style={{ flexWrap: 'wrap' }}>
+        <button className="btn" onClick={download}>Yedeği tek dosya indir (JSON)</button>
+        <button className="btn" disabled={!!busy} onClick={restore}>Yedekten geri yükle…</button>
+      </div>
+      <div className="alert amber">Yedek dosyaları kişisel veri içerir (KVKK). Yalnızca büroya ait, şifreli disklerde saklayın; e-postayla göndermeyin. Yedek alma ve geri yükleme işlem kaydına yazılır. Geri yükleme yalnızca eksik kayıtları ekler; hiçbir kaydı ezmez veya silmez.</div>
     </div>
   );
 }

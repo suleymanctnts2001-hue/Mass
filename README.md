@@ -12,6 +12,21 @@ npm run dev
 `.env` yoksa uygulama **demo modunda** kurgusal verilerle açılır. Kullanıcılar: `ahmet` (ortak, yönetici), `selin`, `elif`, `mert`, `ayse` (kâtip) — şifre `demo1234`.
 Tarayıcıda denemek için: `npm run dev:web` → http://localhost:5173
 
+## Canlı sistem ve veri güvencesi
+
+Kurulu uygulama her zaman canlı sunucuya (Supabase, AB · proje `Mass`) bağlanır; demo modu yalnızca geliştirmede (`npm run dev:web`) açılır. Önceki test sürümlerinden kalan yerel demo verileri ilk açılışta temizlenir. Bilgisayarlarda veri tutulmaz.
+
+Girilen bilgiler şöyle korunur:
+- **Çöp kutusu:** Silinen her kayıt (bir dosya silindiğinde belgeleri, süreleri, geçmişi dahil) ortakların görebildiği *Çöp kutusu*na düşer ve tek tıkla geri yüklenir.
+- **Belge dosyaları sunucudan hiç silinmez.**
+- **İşlem kaydı:** Her değişikliğin eski ve yeni hâli saklanır; işlem kaydı değiştirilemez ve silinemez.
+- **Toplu silme yok:** Veritabanında TRUNCATE tüm tablolarda kapalıdır; dışarıdan kayıt olma kapalıdır.
+- **Otomatik yerel yedek:** Yönetici bilgisayarındaki uygulama her gün tüm verilerin ve tüm belge dosyalarının yedeğini alır (Ayarlar → Yedek ve veri güvenliği). Yedek önce geçici klasöre yazılır, diskten geri okunup doğrulanır; doğrulanmazsa önceki yedekler aynen korunur. Son 30 günün ve her ayın ilk yedeği saklanır. Klasörü OneDrive / iCloud içinde seçmeniz önerilir.
+- **Güvenli geri yükleme:** Yedekten geri yükleme yalnızca sunucuda olmayan kayıtları ekler; hiçbir kaydı ezmez, silmez.
+- Supabase Pro planında ayrıca sunucu tarafında günlük yedek (7 gün) ve isteğe bağlı dakika bazında geri dönüş (PITR) vardır.
+
+Şema değişiklikleri: canlıya geçildikten sonra mevcut migration dosyaları değiştirilmez; her değişiklik yeni numaralı bir dosyayla (`0003_...sql`) yapılır ve yalnızca ekleme yapar.
+
 ## Ekranlar ve özellikler
 
 | Bölüm | İçerik |

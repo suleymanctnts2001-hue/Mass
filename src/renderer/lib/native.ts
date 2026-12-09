@@ -9,7 +9,18 @@ export interface NativeApi {
   checkForUpdates(): Promise<UpdateStatus>;
   installUpdate(): void;
   openReleasePage(): void;
+  /** Yerel otomatik yedek (yalnızca masaüstü uygulamasında; tarayıcıda null) */
+  backupStatus(): Promise<BackupStatus | null>;
+  backupChooseDir(): Promise<string | null>;
+  backupOpenDir(): Promise<void>;
+  backupMissingFiles(paths: string[]): Promise<string[]>;
+  backupPutFile(path: string, data: Uint8Array): Promise<void>;
+  backupGetFile(path: string): Promise<Uint8Array | null>;
+  backupWrite(json: string, counts: Record<string, number>, takenAt: string): Promise<{ path: string; bytes: number }>;
+  backupPick(): Promise<string | null>;
 }
+
+export interface BackupStatus { dir: string; count: number; lastAt: string | null; lastSize: number }
 
 export type UpdateStatus =
   | { state: 'idle' | 'checking' | 'none' }
@@ -50,6 +61,21 @@ export const native: NativeApi = window.api ?? {
   async checkForUpdates() { return { state: 'none' }; },
   installUpdate() {},
   openReleasePage() {},
+  async backupStatus() { return null; },
+  async backupChooseDir() { return null; },
+  async backupOpenDir() {},
+  async backupMissingFiles() { return []; },
+  async backupPutFile() {},
+  async backupGetFile() { return null; },
+  async backupWrite() { throw new Error('Otomatik yedek yalnızca masaüstü uygulamasında çalışır.'); },
+  async backupPick() {
+    return new Promise((res) => {
+      const i = document.createElement('input');
+      i.type = 'file'; i.accept = '.json,application/json';
+      i.onchange = async () => res(i.files?.[0] ? await i.files[0].text() : null);
+      i.click();
+    });
+  },
 };
 
 /** PDF çıktıları için ortak yazdırma şablonu */

@@ -14,4 +14,12 @@ contextBridge.exposeInMainWorld('api', {
   checkForUpdates: () => ipcRenderer.invoke('check-updates'),
   installUpdate: () => ipcRenderer.send('install-update'),
   openReleasePage: () => ipcRenderer.send('open-release-page'),
+  backupStatus: () => ipcRenderer.invoke('backup-status'),
+  backupChooseDir: () => ipcRenderer.invoke('backup-choose-dir'),
+  backupOpenDir: () => ipcRenderer.invoke('backup-open-dir'),
+  backupMissingFiles: (paths: string[]) => ipcRenderer.invoke('backup-missing-files', paths),
+  backupPutFile: (path: string, data: Uint8Array) => ipcRenderer.invoke('backup-put-file', path, data),
+  backupGetFile: (path: string) => ipcRenderer.invoke('backup-get-file', path),
+  backupWrite: (json: string, counts: Record<string, number>, takenAt: string) => ipcRenderer.invoke('backup-write', json, counts, takenAt),
+  backupPick: () => ipcRenderer.invoke('backup-pick'),
 });

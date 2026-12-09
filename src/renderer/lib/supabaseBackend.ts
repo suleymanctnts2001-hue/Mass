@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Backend, LoginResult, NewUser } from './backend';
+import { LIVE } from './config';
+import type { Backend, LoginResult, NewUser, Snapshot } from './backend';
 import type { DB } from './demoData';
-import type { Profile, TableName, Tables } from './types';
+import type { Profile, TableName, Tables, TrashEntry } from './types';
 import { ALL_TABLES } from './types';
 
 const BUCKET = 'belgeler';
@@ -21,7 +22,7 @@ export class SupabaseBackend implements Backend {
   mode = 'supabase' as const;
   sb: SupabaseClient;
   private me: Profile | null = null;
-  private domain = (import.meta.env.VITE_LOGIN_DOMAIN as string) || 'mass-hukuk.local';
+  private domain = (import.meta.env.VITE_LOGIN_DOMAIN as string) || LIVE.loginDomain;
 
   constructor(url: string, key: string) {
     this.sb = createClient(url, key, { auth: { storage: switchingStorage, persistSession: true, autoRefreshToken: true } });
@@ -144,9 +145,8 @@ export class SupabaseBackend implements Backend {
     return data.arrayBuffer();
   }
 
-  async removeFile(path: string) {
-    await this.sb.storage.from(BUCKET).remove([path]);
-  }
+  // Belge dosyaları sunucudan hiç silinmez (veri güvencesi): kayıt çöp kutusundan geri yüklenince dosya yerindedir.
+  async removeFile(_path: string) {}
 
   private async fn(body: Record<string, unknown>) {
     const { data, error } = await this.sb.functions.invoke('admin-users', { body });
@@ -178,6 +178,30 @@ export class SupabaseBackend implements Backend {
 
   async deleteUser(id: string) {
     await this.fn({ action: 'delete', id });
+  }
+
+  async trashList() {
+    const { data, error } = await this.sb.rpc('trash_list', { p_limit: 500 });
+    if (error) throw new Error(friendly(error.message));
+    return (data ?? []) as TrashEntry[];
+  }
+
+  async restoreDeleted(tx: number) {
+    const { data, error } = await this.sb.rpc('restore_deleted', { p_tx: tx });
+    if (error) throw new Error(friendly(error.message));
+    return data as number;
+  }
+
+  async backupSnapshot() {
+    const { data, error } = await this.sb.rpc('backup_snapshot');
+    if (error) throw new Error(friendly(error.message));
+    return data as Snapshot;
+  }
+
+  async restoreSnapshot(tables: Record<string, any[]>) {
+    const { data, error } = await this.sb.rpc('restore_snapshot', { p_tables: tables });
+    if (error) throw new Error(friendly(error.message));
+    return data;
   }
 
   async adminUserAccess(userId: string) {

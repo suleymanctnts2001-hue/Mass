@@ -4,7 +4,7 @@ import type { DB } from './lib/demoData';
 import type { Case, Client, Profile, TableName, Tables } from './lib/types';
 import { todayISO } from './lib/dates';
 
-export type Page = 'home' | 'clients' | 'cases' | 'case' | 'calendar' | 'finance' | 'documents' | 'enforcement' | 'reports' | 'settings' | 'audit' | 'users';
+export type Page = 'home' | 'clients' | 'cases' | 'case' | 'calendar' | 'finance' | 'documents' | 'enforcement' | 'reports' | 'settings' | 'audit' | 'users' | 'trash';
 export interface Route { page: Page; id?: string; tab?: string }
 
 interface Ctx {

@@ -284,3 +284,8 @@ export const ALL_TABLES: TableName[] = [
   'fee_agreements', 'invoices', 'counsel_fees', 'documents', 'document_versions', 'inbox_documents', 'templates',
   'enforcements', 'collections', 'seizures', 'holidays', 'deadline_types', 'interest_rates',
 ];
+
+export interface TrashEntry {
+  tx: number; at: string; user_id: string | null; table_name: string; summary: string | null;
+  case_id: string | null; row_count: number; restored_at: string | null;
+}

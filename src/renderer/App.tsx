@@ -17,6 +17,8 @@ import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
 import { AuditLog } from './pages/AuditLog';
 import { Users } from './pages/Users';
+import { Trash } from './pages/Trash';
+import { runBackup } from './lib/backupService';
 import { CommandPalette } from './components/CommandPalette';
 import { native, type UpdateStatus } from './lib/native';
 import { daysLeft } from './lib/derive';
@@ -81,6 +83,7 @@ const NAV2: { page: Page; label: string; ortakOnly?: boolean; adminOnly?: boolea
   { page: 'reports', label: 'Raporlar' },
   { page: 'users', label: 'Kullanıcılar ve yetkiler', adminOnly: true },
   { page: 'audit', label: 'İşlem kaydı', ortakOnly: true },
+  { page: 'trash', label: 'Çöp kutusu', ortakOnly: true },
   { page: 'settings', label: 'Ayarlar' },
 ];
 
@@ -133,6 +136,27 @@ function Shell() {
 
   useEffect(() => native.onUpdateStatus(setUpdate), []);
 
+  // Otomatik yedek: yönetici bilgisayarında, son doğrulanmış yedek 20 saatten eskiyse (açılışta ve saatte bir denetlenir)
+  const [backupWarn, setBackupWarn] = useState('');
+  useEffect(() => {
+    if (!me.is_admin || backend.mode !== 'supabase') return;
+    const tick = async () => {
+      const st = await native.backupStatus().catch(() => null);
+      if (!st) return;
+      const age = st.lastAt ? Date.now() - new Date(st.lastAt).getTime() : Infinity;
+      if (age < 20 * 3600000) { setBackupWarn(''); return; }
+      try {
+        const r = await runBackup(backend);
+        setBackupWarn(r.failedFiles.length ? `Son yedekte ${r.failedFiles.length} belge alınamadı` : '');
+      } catch (e: any) {
+        setBackupWarn('Otomatik yedek alınamadı: ' + e.message);
+      }
+    };
+    const t0 = window.setTimeout(tick, 60000);
+    const t = window.setInterval(tick, 3600000);
+    return () => { clearTimeout(t0); clearInterval(t); };
+  }, [me.is_admin, backend]);
+
   // Süre ve duruşma bildirimleri (3-5 gün önceden; her olay için günde bir kez)
   useEffect(() => {
     const check = () => {
@@ -179,6 +203,7 @@ function Shell() {
     case 'reports': page = <Reports />; break;
     case 'settings': page = <Settings />; break;
     case 'audit': page = <AuditLog />; break;
+    case 'trash': page = <Trash />; break;
     case 'users': page = <Users />; break;
   }
 
@@ -199,6 +224,7 @@ function Shell() {
           ))}
         </nav>
         <UpdateBanner s={update} />
+        {backupWarn && <button className="update-box" style={{ textAlign: 'left', color: '#f3c7a8', border: 0, cursor: 'pointer' }} onClick={() => go({ page: 'settings' })}>⚠ {backupWarn}</button>}
         {backend.mode === 'demo' && <div className="demo-tag">DEMO modu · veriler bu bilgisayarda</div>}
         <div className="me">
           <div>Av. {me.full_name}</div>

@@ -1,5 +1,10 @@
 import type { DB } from './demoData';
-import type { AuditEntry, Profile, Role, TableName, Tables } from './types';
+import { LIVE } from './config';
+import type { AuditEntry, Profile, Role, TableName, Tables, TrashEntry } from './types';
+
+/** Tam yedek: tüm tablolar (işlem kaydı dahil) */
+export interface Snapshot { format: 'mass-hukuk-yedek'; version: number; taken_at: string; tables: Record<string, any[]> }
+export type RestoreReport = Record<string, { eklenen: number; zaten_var_veya_atlanan: number }>;
 
 export type LoginResult = { ok: true; profile: Profile } | { ok: false; error: string };
 
@@ -33,6 +38,14 @@ export interface Backend {
   resetPassword(id: string, password: string): Promise<void>;
   /** Kullanıcıyı siler (dosya sorumlusuysa reddedilir). */
   deleteUser(id: string): Promise<void>;
+  /** Çöp kutusu (ortak): silme işlemleri, zincirleme silinenlerle birlikte */
+  trashList(): Promise<TrashEntry[]>;
+  /** Bir silme işlemini geri alır; geri eklenen satır sayısı */
+  restoreDeleted(tx: number): Promise<number>;
+  /** Yönetici: tam yedek */
+  backupSnapshot(): Promise<Snapshot>;
+  /** Yönetici: yedekteki EKSİK kayıtları ekler; mevcutlara dokunmaz */
+  restoreSnapshot(tables: Record<string, any[]>): Promise<RestoreReport>;
   adminUserAccess(userId: string): Promise<{ case_id: string; level: 'edit' | 'view' }[]>;
   /** Yönetici tüm dosyaların künyesini görür (yetki dağıtmak için); içerik görmez. */
   adminCaseIndex(): Promise<{ id: string; court: string; esas_no: string; responsible_id: string; client_name: string }[]>;
@@ -44,16 +57,21 @@ export interface Backend {
 
 let current: Backend | null = null;
 
+/** Demo yalnızca geliştirmede (veya VITE_DEMO=1 ile) açılır. Kurulu uygulama her zaman canlı sunucuya bağlanır. */
+export const IS_DEMO = import.meta.env.VITE_DEMO === '1' || (import.meta.env.DEV && !import.meta.env.VITE_SUPABASE_URL);
+
 export async function getBackend(): Promise<Backend> {
   if (current) return current;
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  if (url && key && !url.includes('xxxxxxxx')) {
-    const { SupabaseBackend } = await import('./supabaseBackend');
-    current = new SupabaseBackend(url, key);
-  } else {
+  if (IS_DEMO) {
     const { DemoBackend } = await import('./demoBackend');
     current = new DemoBackend();
+  } else {
+    // Bu bilgisayarda önceki test sürümlerinden kalmış demo verileri temizlenir; canlı veriler yalnızca sunucudadır.
+    for (const k of Object.keys(localStorage)) if (k.startsWith('mass-demo')) localStorage.removeItem(k);
+    const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || LIVE.url;
+    const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || LIVE.anonKey;
+    const { SupabaseBackend } = await import('./supabaseBackend');
+    current = new SupabaseBackend(url, key);
   }
   return current;
 }

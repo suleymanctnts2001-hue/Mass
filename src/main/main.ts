@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { registerBackupIpc } from './backup';
 import { checkForUpdates, currentStatus, initUpdater, installUpdate, openReleasePage } from './updater';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -85,6 +86,7 @@ app.whenReady().then(() => {
   createWindow();
 
   initUpdater(() => win);
+  registerBackupIpc(() => win);
 
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

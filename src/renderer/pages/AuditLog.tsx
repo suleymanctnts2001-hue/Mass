@@ -6,7 +6,7 @@ import { Empty } from '../components/ui';
 import { matches } from '../lib/format';
 
 const ACTION: Record<AuditEntry['action'], string> = { open: 'Açtı', insert: 'Ekledi', update: 'Değiştirdi', delete: 'Sildi', login: 'Giriş', export: 'Dışa aktardı' };
-const TABLE: Record<string, string> = {
+export const TABLE: Record<string, string> = {
   cases: 'Dosya', clients: 'Müvekkil', case_events: 'Dosya geçmişi', calendar_events: 'Takvim', ledger: 'Masraf/avans', documents: 'Belge',
   document_versions: 'Belge sürümü', case_access: 'Dosya yetkisi', invoices: 'Ücret kalemi', fee_agreements: 'Ücret sözleşmesi', powers_of_attorney: 'Vekaletname',
   enforcements: 'İcra takibi', collections: 'Tahsilat', seizures: 'Haciz', profiles: 'Kullanıcı', templates: 'Şablon', inbox_documents: 'UYAP evrakı', auth: 'Oturum', export: 'Çıktı',

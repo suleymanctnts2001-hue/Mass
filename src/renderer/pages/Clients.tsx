@@ -227,7 +227,6 @@ function PoaModal({ clientId, poa, onClose }: { clientId: string; poa: PowerOfAt
         {poa && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={async () => {
           if (!confirm('Vekaletname kaydı silinsin mi?')) return;
           await app.remove('powers_of_attorney', poa.id, 'Vekaletname silindi');
-          if (poa.storage_path) app.backend.removeFile(poa.storage_path).catch(() => {});
           onClose();
         }}>Sil</button>}
         <button className="btn" onClick={onClose}>Vazgeç</button><button className="btn primary" onClick={save}>Kaydet</button></>}>
